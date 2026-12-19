@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.01 - December 19, 2026
+- Facebook and TikTok drops now offer a retry or a link to the original when playback fails. We also improved playback for archived clips.
+- Post text without a link and edit your own drops.
+- Saved drops now sync across devices. Existing browser bookmarks move to your account when you visit the group.
+- Upload a profile photo or use an image URL, and add a short bio. Broken images fall back to initials.
+- Invitations show your sign-in status and give new visitors a way to sign up. The group sidebar refreshes across tabs.
+- Group requests retry after a temporary gateway error. Reading What's New clears the dot across groups for that release.
+
 ## v1.00 - December 19, 2026
 - Dropzone has a new look. Switch between groups, activity and your profile from the sidebar on desktop or the bottom bar on mobile.
 - Share a link, photo or clip from the bottom of the feed. Add a note before you send it.

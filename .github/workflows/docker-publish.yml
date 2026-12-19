@@ -13,6 +13,8 @@ on:
       - 'public/**'
       - 'src/**'
       - 'package.json'
+      - 'CHANGELOG.md'
+      - 'scripts/check-release.cjs'
       - 'package-lock.json'
       - 'next.config.*'
       - 'tsconfig.json'

@@ -1,9 +1,10 @@
 {
   "name": "dropzone-app",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/check-release.cjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",

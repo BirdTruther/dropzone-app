@@ -2,26 +2,46 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 
 interface Release { version: string; date: string; items: string[] }
 
 const Notes = createContext({ open: () => {}, unread: false });
 
+// Older tabs can still show an earlier release. Keep their reads independent.
+const seenKey = (version: string) => 'seen_changelog:' + version;
+const seenThisPage = new Set<string>();
+
+function hasSeen(version: string) {
+  if (seenThisPage.has(version)) return true;
+  try {
+    if (localStorage.getItem(seenKey(version)) || localStorage.getItem('seen_changelog') === version) return true;
+  } catch { /* Try tab storage below. */ }
+  try { return !!sessionStorage.getItem(seenKey(version)); }
+  catch { return true; } // Don't show a recurring badge if storage is blocked.
+}
+
 export function ReleaseNotes({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
   const dialog = useRef<HTMLDialogElement>(null);
   const [releases, setReleases] = useState<Release[]>();
   const opened = useRef(false);
-  const [unread, setUnread] = useState(false);
+  const [seen, setSeen] = useState<string>();
+  const latest = releases?.[0]?.version;
   const [attempt, setAttempt] = useState(0);
 
   function markSeen(version: string) {
-    setUnread(false);
-    try { localStorage.setItem('seen_changelog', version); } catch { /* Storage disabled */ }
+    seenThisPage.add(version);
+    setSeen(version);
+    try { localStorage.setItem(seenKey(version), '1'); }
+    catch {
+      try { sessionStorage.setItem(seenKey(version), '1'); } catch { /* In-memory only */ }
+    }
   }
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/changelog', { signal: controller.signal })
+    fetch('/api/changelog', { signal: controller.signal, cache: 'no-store' })
       .then(r => r.json())
       .then((data: Release[]) => {
         if (controller.signal.aborted) return;
@@ -29,21 +49,25 @@ export function ReleaseNotes({ children }: { children: React.ReactNode }) {
         const version = data[0]?.version;
         if (!version) return;
         if (opened.current) markSeen(version);
-        else {
-          try { setUnread(localStorage.getItem('seen_changelog') !== version); }
-          catch { setUnread(true); }
-        }
+        else if (hasSeen(version)) setSeen(version);
       }).catch(() => { if (!controller.signal.aborted) setReleases([]); });
     return () => controller.abort();
   }, [attempt]);
 
   useEffect(() => {
-    function sync(event: StorageEvent) {
-      if (event.key === 'seen_changelog' && event.newValue === releases?.[0]?.version) setUnread(false);
+    function sync() {
+      if (latest && hasSeen(latest)) setSeen(latest);
     }
+    sync();
     window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, [releases]);
+    window.addEventListener('pageshow', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('pageshow', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, [latest, path]);
 
   function open() {
     const panel = dialog.current;
@@ -56,7 +80,7 @@ export function ReleaseNotes({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <Notes.Provider value={{ open, unread }}>
+    <Notes.Provider value={{ open, unread: !!latest && seen !== latest }}>
       {children}
       <dialog className="release-dialog" ref={dialog} aria-labelledby="release-title"
         onClick={e => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
