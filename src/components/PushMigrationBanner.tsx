@@ -29,7 +29,7 @@ export default function PushMigrationBanner() {
     <div style={{
       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem',
       padding: '0.6rem 1rem', fontSize: '0.82rem',
-      background: 'rgba(91,106,247,0.12)', color: 'var(--color-accent, #5b6af7)',
+      background: 'var(--accent-soft)', color: 'var(--color-accent, #5b6af7)',
       borderBottom: '1px solid var(--color-border)', textAlign: 'center',
     }}>
       <span>

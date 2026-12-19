@@ -2,13 +2,26 @@
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import { ChevronRight, Globe, Plus, Users, Link2, X } from 'lucide-react';
 import Link from 'next/link';
 
 interface Group { id: string; name: string; description?: string; emoji: string; inviteCode: string; role: string; _count: { members: number; posts: number }; }
 interface PublicGroup { id: string; name: string; description?: string; emoji: string; _count: { members: number; posts: number }; }
 
+function GroupSummary({ group }: { group: PublicGroup }) {
+  const { members, posts } = group._count;
+  return <>
+    <span className="group-icon">{group.emoji}</span>
+    <div>
+      <strong>{group.name}</strong>
+      {group.description && <p>{group.description}</p>}
+      <small>{members} {members === 1 ? 'member' : 'members'} · {posts} {posts === 1 ? 'drop' : 'drops'}</small>
+    </div>
+  </>;
+}
+
 export default function GroupsPage() {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const router = useRouter();
   const [groupsReady, setGroupsReady] = useState(false);
   const [groupsError, setGroupsError] = useState(false);
@@ -73,72 +86,43 @@ export default function GroupsPage() {
   if (status === 'loading') return <div style={{ padding: '2rem', color: 'var(--color-text-muted)' }}>Loading...</div>;
 
   return (
-    <div className="group-directory" style={{ maxWidth: 700, margin: '0 auto', padding: '2rem 1rem' }}>
-
-      {/* Page header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+    <div className="page-wrap group-directory">
+      <div className="page-heading">
         <div>
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Your Groups</h1>
-          <p style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem' }}>Hey, {session?.user?.name} 👋</p>
+          <h1>Your groups</h1>
+          <p>{groupsReady ? groups.length + (groups.length === 1 ? ' group' : ' groups') : 'Loading…'}</p>
         </div>
-        <button className="btn btn-primary" onClick={openModal} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-          Group
-        </button>
+        <button className="btn btn-primary" onClick={openModal}><Plus size={17}/> Group</button>
       </div>
 
-      {/* Groups list */}
-      {groupsError ? <button className="btn btn-ghost" onClick={() => location.reload()}>Couldn’t load groups. Retry</button> : !groupsReady ? <p>Loading groups…</p> : groups.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--color-text-muted)' }}>
-          <h2 style={{ color: 'var(--color-text)', fontSize: '1.15rem' }}>Share something with your people</h2>
-          <p style={{ margin: '0.5rem 0 1rem' }}>Start a private group or use an invite code.</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
-            <button className="btn btn-primary" onClick={() => { setModalTab('create'); setShowGroupModal(true); }}>Create group</button>
-            <button className="btn btn-ghost" onClick={() => { setModalTab('join'); setShowGroupModal(true); }}>Join with code</button>
+      {groupsError ? <button className="btn btn-ghost" onClick={() => location.reload()}>Couldn’t load groups. Retry</button> : groupsReady && (
+        groups.length === 0 ? (
+          <div className="blank-state">
+            <Users/>
+            <h2>Share something with your people</h2>
+            <p>Start a private group or use an invite code.</p>
+            <div className="button-row">
+              <button className="btn btn-primary" onClick={() => { setModalTab('create'); setShowGroupModal(true); }}>Create group</button>
+              <button className="btn btn-ghost" onClick={() => { setModalTab('join'); setShowGroupModal(true); }}>Join with code</button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {groups.map(g => (
-            <Link key={g.id} href={`/groups/${g.id}`}>
-              <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '1rem', cursor: 'pointer', transition: 'border-color 0.15s' }}>
-                <span style={{ fontSize: '2rem' }}>{g.emoji}</span>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600 }}>{g.name}</div>
-                  {g.description && <div style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>{g.description}</div>}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', textAlign: 'right' }}>
-                  <div>{g._count.members} member{g._count.members !== 1 ? 's' : ''}</div>
-                  <div>{g._count.posts} post{g._count.posts !== 1 ? 's' : ''}</div>
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
+        ) : groups.map(g => (
+          <Link key={g.id} href={'/groups/' + g.id} className="group-row">
+            <GroupSummary group={g}/>
+            <ChevronRight size={18}/>
+          </Link>
+        ))
       )}
-
-      {/* Discover public groups */}
       {publicGroups.length > 0 && (
-        <>
-          <h2 style={{ fontSize: '0.95rem', fontWeight: 700, marginTop: '2rem', marginBottom: '0.75rem' }}>🌐 Discover public groups</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {publicGroups.map(g => (
-              <div key={g.id} className="card" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                <span style={{ fontSize: '1.75rem' }}>{g.emoji}</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600 }}>{g.name}</div>
-                  {g.description && <div style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.description}</div>}
-                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                    {g._count.members} member{g._count.members !== 1 ? 's' : ''} · {g._count.posts} post{g._count.posts !== 1 ? 's' : ''}
-                  </div>
-                </div>
-                <button className="btn btn-primary" onClick={() => joinPublic(g)} disabled={loading} style={{ fontSize: '0.8rem', flexShrink: 0 }}>
-                  Join
-                </button>
-              </div>
-            ))}
-          </div>
-        </>
+        <section>
+          <h2 className="section-label"><Globe size={16}/> Discover public groups</h2>
+          {publicGroups.map(g => (
+            <div key={g.id} className="group-row">
+              <GroupSummary group={g}/>
+              <button className="btn btn-ghost" onClick={() => joinPublic(g)} disabled={loading}>Join</button>
+            </div>
+          ))}
+        </section>
       )}
 
       {/* Group modal */}
@@ -147,15 +131,13 @@ export default function GroupsPage() {
           style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(6px)', padding: '1rem' }}
           onClick={e => { if (e.target === e.currentTarget) closeModal(); }}
         >
-          <div className="card" style={{ width: '100%', maxWidth: 420, padding: '1.75rem', position: 'relative' }}>
-
-            {/* Close */}
-            <button onClick={closeModal} style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', fontSize: '1.1rem', lineHeight: 1 }}>✕</button>
+          <div className="card group-dialog" role="dialog" aria-label="Groups" aria-modal="true">
+            <button className="close-dialog" aria-label="Close" onClick={closeModal}><X size={20}/></button>
 
             {/* Choose */}
             {modalTab === 'choose' && (
               <>
-                <h2 style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '0.35rem' }}>👥 Groups</h2>
+                <h2 style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '0.35rem' }}>Groups</h2>
                 <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', marginBottom: '1.5rem' }}>What would you like to do?</p>
                 <div style={{ display: 'flex', gap: '0.75rem' }}>
                   <button
@@ -168,7 +150,7 @@ export default function GroupsPage() {
                     onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--color-accent, #5b6af7)'; (e.currentTarget as HTMLButtonElement).style.background = 'var(--color-surface-offset)'; }}
                     onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--color-border)'; (e.currentTarget as HTMLButtonElement).style.background = 'var(--color-surface-2)'; }}
                   >
-                    <div style={{ fontSize: '1.75rem', marginBottom: '0.4rem' }}>✨</div>
+                    <div style={{ fontSize: '1.75rem', marginBottom: '0.4rem' }}><Plus/></div>
                     <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Create a Group</div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', marginTop: '0.2rem' }}>Start something new</div>
                   </button>
@@ -182,7 +164,7 @@ export default function GroupsPage() {
                     onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--color-accent, #5b6af7)'; (e.currentTarget as HTMLButtonElement).style.background = 'var(--color-surface-offset)'; }}
                     onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--color-border)'; (e.currentTarget as HTMLButtonElement).style.background = 'var(--color-surface-2)'; }}
                   >
-                    <div style={{ fontSize: '1.75rem', marginBottom: '0.4rem' }}>🔗</div>
+                    <div style={{ fontSize: '1.75rem', marginBottom: '0.4rem' }}><Link2/></div>
                     <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Join a Group</div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', marginTop: '0.2rem' }}>Use an invite code</div>
                   </button>
@@ -196,7 +178,7 @@ export default function GroupsPage() {
                 <button onClick={() => setModalTab('choose')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', fontSize: '0.82rem', marginBottom: '1rem', padding: 0, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                   ← Back
                 </button>
-                <h2 style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '1.25rem' }}>✨ Create a Group</h2>
+                <h2 style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '1.25rem' }}>Create a group</h2>
                 <form onSubmit={createGroup} style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <input value={form.emoji} onChange={e => setForm(f => ({ ...f, emoji: e.target.value }))} style={{ width: 60 }} maxLength={2} />
@@ -217,7 +199,7 @@ export default function GroupsPage() {
                 <button onClick={() => setModalTab('choose')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-muted)', fontSize: '0.82rem', marginBottom: '1rem', padding: 0, display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                   ← Back
                 </button>
-                <h2 style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '0.35rem' }}>🔗 Join a Group</h2>
+                <h2 style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '0.35rem' }}>Join a group</h2>
                 <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', marginBottom: '1.25rem' }}>Paste the invite code or link someone shared with you.</p>
                 <form onSubmit={joinGroup} style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                   <input placeholder="Invite code or link" value={inviteCode} onChange={e => setInviteCode(e.target.value)} required autoFocus />

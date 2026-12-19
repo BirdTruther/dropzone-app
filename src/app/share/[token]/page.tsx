@@ -159,17 +159,11 @@ export default async function SharePage({ params }: { params: { token: string } 
     : 'This is a private share link. The group is invite-only.';
 
   return (
-    <div style={{ minHeight: '100vh', background: '#0f0f0f', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+    <div className="entry-page shared-page">
       <div style={{ width: '100%', maxWidth: 640 }}>
 
-        {/* Brand */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
-          <img src="/android-chrome-192x192.png" alt="dropzone" width={28} height={28} style={{ borderRadius: 6 }} />
-          <span style={{ fontWeight: 700, fontSize: '1rem', color: '#fff' }}>dropzone</span>
-        </div>
-
         {/* Post card */}
-        <div style={{ background: '#1a1a1a', border: '1px solid #2a2a2a', borderRadius: 12, overflow: 'hidden', marginBottom: '1.25rem' }}>
+        <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden', marginBottom: '1.25rem' }}>
 
           {/* Uploaded video — uses public media proxy */}
           {isUploadedVideo && (
@@ -192,7 +186,7 @@ export default async function SharePage({ params }: { params: { token: string } 
                 <circle cx="12" cy="12" r="10" />
                 <polyline points="12 6 12 12 16 14" />
               </svg>
-              <p style={{ color: '#666', fontSize: '0.85rem', textAlign: 'center', maxWidth: 260 }}>
+              <p style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem', textAlign: 'center', maxWidth: 260 }}>
                 Video is being prepared — check back in a moment or open in Dropzone.
               </p>
             </div>
@@ -200,7 +194,7 @@ export default async function SharePage({ params }: { params: { token: string } 
 
           {/* Uploaded image — uses public media proxy */}
           {isImage && (
-            <img src={mediaProxyUrl} alt="shared image" style={{ width: '100%', maxHeight: 500, objectFit: 'cover', display: 'block' }} />
+            <img src={mediaProxyUrl} alt="shared image" style={{ width: '100%', maxHeight: 500, objectFit: 'contain', display: 'block' }} />
           )}
 
           {/* External link preview image (unaffected, already public) */}
@@ -212,13 +206,13 @@ export default async function SharePage({ params }: { params: { token: string } 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
               {post.author.avatar
                 ? <img src={post.author.avatar} alt={post.author.name} width={24} height={24} style={{ borderRadius: '50%', objectFit: 'cover' }} />
-                : <div style={{ width: 24, height: 24, borderRadius: '50%', background: '#5b6af7', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', fontWeight: 700, color: '#fff' }}>{post.author.name[0].toUpperCase()}</div>
+                : <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', fontWeight: 700, color: '#fff' }}>{post.author.name[0].toUpperCase()}</div>
               }
-              <span style={{ fontSize: '0.85rem', color: '#aaa' }}>{post.author.name} shared via dropzone</span>
+              <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>{post.author.name} shared via dropzone</span>
               <time
                 dateTime={isoDate(post.createdAt)}
                 title={fullDate(post.createdAt)}
-                style={{ fontSize: '0.78rem', color: '#555', marginLeft: 'auto', cursor: 'default', flexShrink: 0 }}
+                style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', marginLeft: 'auto', cursor: 'default', flexShrink: 0 }}
               >
                 {timeAgo(post.createdAt)}
               </time>
@@ -226,18 +220,18 @@ export default async function SharePage({ params }: { params: { token: string } 
 
             {post.note && <p style={{ fontSize: '0.95rem', color: '#fff', marginBottom: '0.5rem' }}>{post.note}</p>}
             {post.title && !post.note && <p style={{ fontWeight: 600, fontSize: '0.95rem', color: '#fff', marginBottom: '0.25rem' }}>{post.title}</p>}
-            {displayDescription && <p style={{ fontSize: '0.82rem', color: '#888', marginBottom: '0.5rem' }}>{displayDescription}</p>}
+            {displayDescription && <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>{displayDescription}</p>}
             {post.url && !post.uploadUrl && !isFbVideo && (
-              <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: '#5b6af7', wordBreak: 'break-all' }}>{post.url}</a>
+              <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: 'var(--color-accent)', wordBreak: 'break-all' }}>{post.url}</a>
             )}
             {post.url && !post.uploadUrl && isFbVideo && (
               <div style={{ marginTop: '0.5rem' }}>
-                <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: '#5b6af7', wordBreak: 'break-all' }}>
+                <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: 'var(--color-accent)', wordBreak: 'break-all' }}>
                   View original on {sourceLabel} ↗
                 </a>
-                <p style={{ fontSize: '0.72rem', color: '#666', marginTop: '0.25rem', wordBreak: 'break-all' }}>{post.url}</p>
+                <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: '0.25rem', wordBreak: 'break-all' }}>{post.url}</p>
                 {isPov && (
-                  <p style={{ fontSize: '0.72rem', color: '#888', marginTop: '0.35rem' }}>
+                  <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: '0.35rem' }}>
                     Original POV links expire after ~8h — this Dropzone backup is kept indefinitely.
                   </p>
                 )}
@@ -250,11 +244,11 @@ export default async function SharePage({ params }: { params: { token: string } 
         <div style={{ textAlign: 'center' }}>
           <Link
             href={ctaHref}
-            style={{ display: 'inline-block', background: '#5b6af7', color: '#fff', fontWeight: 600, fontSize: '0.9rem', padding: '0.65rem 1.5rem', borderRadius: 8, textDecoration: 'none' }}
+            className="btn btn-primary"
           >
             {ctaLabel}
           </Link>
-          <p style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: '#555' }}>{ctaSubtext}</p>
+          <p style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{ctaSubtext}</p>
         </div>
       </div>
     </div>

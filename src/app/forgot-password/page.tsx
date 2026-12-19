@@ -1,8 +1,8 @@
 export default function ForgotPasswordPage() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-      <div className="card" style={{ width: '100%', maxWidth: 420, padding: '2rem', textAlign: 'center' }}>
-        <p style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>🔒</p>
+    <div className="entry-page">
+      <div className="card entry-panel entry-center">
+        <span className="eyebrow">Account recovery</span>
         <h1 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>Locked out?</h1>
         <p style={{ fontSize: '0.9rem', color: 'var(--color-text-muted)', marginBottom: '1.5rem', lineHeight: 1.6 }}>
           Dropzone doesn&apos;t send password reset emails automatically.
@@ -18,7 +18,7 @@ export default function ForgotPasswordPage() {
             gap: '0.5rem',
             padding: '0.6rem 1.5rem',
             borderRadius: 'var(--radius-sm)',
-            background: '#5865F2',
+            background: 'var(--color-primary)',
             color: '#fff',
             fontWeight: 600,
             fontSize: '0.875rem',

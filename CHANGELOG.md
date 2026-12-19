@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.00 - December 19, 2026
+- Dropzone has a new look. Switch between groups, activity and your profile from the sidebar on desktop or the bottom bar on mobile.
+- Share a link, photo or clip from the bottom of the feed. Add a note before you send it.
+- See the two latest replies under each drop. Open the thread to read the rest or add your own.
+- Search by person, title, note or URL. Filter a group by links, videos or images.
+- Bookmark a drop to find it under Saved in that group. Bookmarks stay in this browser.
+- The group directory, invitations, shared links, account settings and admin tools now match the feed.
+
 ## v0.99.4 - November 12, 2026
 - Feed loads less at once — group feeds now load 25 posts at a time and append older posts as you scroll, instead of loading every post in the group on every load and every 15-second refresh
 - Archived Facebook / TikTok / POV videos only start checking once they're near the viewport (about 1200px ahead, roughly the next 2 posts), so the next video is usually ready when you scroll to it without polling every video in the feed on page load

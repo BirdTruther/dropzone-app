@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useParams } from 'next/navigation';
+import ChangelogButton from '@/components/ChangelogModal';
 import Link from 'next/link';
 import Image from 'next/image';
 import PostEmbed from '@/components/PostEmbed';
@@ -523,10 +524,10 @@ function GroupFeed({ groupId }: { groupId: string }) {
       {showEdit && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
           onClick={e => { if (e.target === e.currentTarget) setShowEdit(false); }}>
-          <div className="card" style={{ width: '100%', maxWidth: 440, padding: '1.5rem', margin: '1rem' }}>
+          <div className="card" style={{ width: '100%', maxWidth: 440, maxHeight: '90dvh', overflowY: 'auto', padding: '1.5rem', margin: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
               <h3 style={{ fontWeight: 700, fontSize: '1rem' }}>Edit Group</h3>
-              <button onClick={() => setShowEdit(false)} style={{ color: 'var(--color-text-muted)', fontSize: '1.2rem' }}>✕</button>
+              <button aria-label="Close group settings" onClick={() => setShowEdit(false)} style={{ color: 'var(--color-text-muted)', fontSize: '1.2rem' }}>✕</button>
             </div>
             <form onSubmit={saveEdit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
@@ -538,7 +539,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.5rem' }}>
                   {EMOJI_OPTIONS.map(em => (
                     <button key={em} type="button" onClick={() => setEditEmoji(em)}
-                      style={{ width: 38, height: 38, fontSize: '1.2rem', borderRadius: 'var(--radius-sm)', border: `2px solid ${editEmoji === em ? 'var(--color-accent)' : 'var(--color-border)'}`, background: editEmoji === em ? 'rgba(91,106,247,0.15)' : 'var(--color-surface-2)', cursor: 'pointer', transition: 'all 0.12s' }}>{em}</button>
+                      style={{ width: 38, height: 38, fontSize: '1.2rem', borderRadius: 'var(--radius-sm)', border: `2px solid ${editEmoji === em ? 'var(--color-accent)' : 'var(--color-border)'}`, background: editEmoji === em ? 'var(--accent-soft)' : 'var(--color-surface-2)', cursor: 'pointer', transition: 'all 0.12s' }}>{em}</button>
                   ))}
                 </div>
                 <input value={editEmoji} onChange={e => setEditEmoji(e.target.value)} placeholder="Or type any emoji" />
@@ -562,7 +563,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                 </label>
               )}
               {editMsg && (
-                <div style={{ padding: '0.6rem 0.9rem', borderRadius: 'var(--radius-sm)', fontSize: '0.875rem', background: editMsg.type === 'ok' ? 'rgba(91,106,247,0.12)' : 'rgba(224,92,92,0.12)', color: editMsg.type === 'ok' ? 'var(--color-accent)' : 'var(--color-danger)' }}>
+                <div style={{ padding: '0.6rem 0.9rem', borderRadius: 'var(--radius-sm)', fontSize: '0.875rem', background: editMsg.type === 'ok' ? 'var(--accent-soft)' : 'rgba(224,92,92,0.12)', color: editMsg.type === 'ok' ? 'var(--color-accent)' : 'var(--color-danger)' }}>
                   {editMsg.text}
                 </div>
               )}
@@ -586,7 +587,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                 <h3 style={{ fontWeight: 700, fontSize: '1rem' }}>Members</h3>
                 <p style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{members.length} {members.length === 1 ? 'person' : 'people'} in this group</p>
               </div>
-              <button onClick={() => setShowMembers(false)} style={{ color: 'var(--color-text-muted)', fontSize: '1.2rem', lineHeight: 1, padding: '0.25rem' }}>✕</button>
+              <button aria-label="Close members" onClick={() => setShowMembers(false)} style={{ color: 'var(--color-text-muted)', fontSize: '1.2rem', lineHeight: 1, padding: '0.25rem' }}>✕</button>
             </div>
             <div style={{ overflowY: 'auto', padding: '0.75rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               {membersLoading && <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem', padding: '1rem 0', textAlign: 'center' }}>Loading...</p>}
@@ -661,6 +662,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
             <span>{g.id === groupId ? group.name : g.name}</span>
           </Link>
         ))}
+        <ChangelogButton/>
         <Link className="rail-profile" href="/profile"><AuthorAvatar author={{ id: userId, name: userName, avatar: userAvatar }}/>{userName}<Settings size={17}/></Link>
       </aside>
 
@@ -668,6 +670,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
         <div className="feed-title">
           {group.isPublic ? <Globe size={18} aria-label="Public"/> : <Lock size={17} aria-label="Private"/>}
           <h1>{group.name}</h1>
+          <ChangelogButton/>
           <button title="Search drops" aria-expanded={showSearch} onClick={() => { setShowSearch(!showSearch); setSearch(''); }}>
             {showSearch ? <X/> : <Search/>}
           </button>
@@ -800,7 +803,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                 <div className="drop-reactions">
                   {REACTION_OPTIONS.filter(emoji => reactionCounts[emoji] || picker === post.id).map(emoji => (
                     <button key={emoji} onClick={() => { setPicker(null); toggleReaction(post.id, emoji); }}
-                      style={{ padding: '0.25rem 0.55rem', borderRadius: 20, fontSize: '0.85rem', border: `1px solid ${myReactions.has(emoji) ? 'var(--color-accent)' : 'var(--color-border)'}`, background: myReactions.has(emoji) ? 'rgba(91,106,247,0.15)' : 'transparent', color: 'var(--color-text)', transition: 'all 0.12s', cursor: 'pointer' }}>
+                      style={{ padding: '0.25rem 0.55rem', borderRadius: 20, fontSize: '0.85rem', border: `1px solid ${myReactions.has(emoji) ? 'var(--color-accent)' : 'var(--color-border)'}`, background: myReactions.has(emoji) ? 'var(--accent-soft)' : 'transparent', color: 'var(--color-text)', transition: 'all 0.12s', cursor: 'pointer' }}>
                       {emoji}{reactionCounts[emoji] ? ` ${reactionCounts[emoji]}` : ''}
                     </button>
                   ))}

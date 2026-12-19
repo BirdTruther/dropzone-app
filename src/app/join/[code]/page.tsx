@@ -71,7 +71,8 @@ export default function JoinPage() {
     }
     return (
       <div style={{ textAlign: 'center' }}>
-        <p style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>{info.emoji}</p>
+        <span className="eyebrow">Group invitation</span>
+        <p className="group-icon">{info.emoji}</p>
         <h1 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.25rem' }}>{info.name}</h1>
         {info.description && <p style={{ color: 'var(--color-text-muted)', fontSize: '0.9rem', marginBottom: '0.25rem' }}>{info.description}</p>}
         <p style={{ color: 'var(--color-text-muted)', fontSize: '0.8rem', marginBottom: '1.5rem' }}>
@@ -95,8 +96,8 @@ export default function JoinPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-      <div className="card" style={{ width: '100%', maxWidth: 380, padding: '2rem' }}>
+    <div className="entry-page">
+      <div className="card entry-panel entry-center">
         {renderBody()}
       </div>
     </div>

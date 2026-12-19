@@ -97,38 +97,24 @@ export default function ProfilePage() {
     await signOut({ callbackUrl: '/login' });
   }
 
-  const tabStyle = (key: SectionKey) => ({
-    padding: '0.5rem 1rem',
-    borderRadius: 'var(--radius-sm)',
-    fontSize: '0.875rem',
-    fontWeight: 500,
-    cursor: 'pointer',
-    background: activeSection === key ? 'var(--color-surface-2)' : 'transparent',
-    color: activeSection === key ? 'var(--color-text)' : 'var(--color-text-muted)',
-    border: 'none',
-    transition: 'background 0.15s, color 0.15s',
-  } as React.CSSProperties);
-
   const msgStyle = (type: 'ok' | 'err') => ({
     padding: '0.6rem 0.9rem',
     borderRadius: 'var(--radius-sm)',
     fontSize: '0.875rem',
-    background: type === 'ok' ? 'rgba(91,106,247,0.12)' : 'rgba(224,92,92,0.12)',
+    background: type === 'ok' ? 'var(--color-surface-offset)' : 'rgba(224,92,92,0.12)',
     color: type === 'ok' ? 'var(--color-accent)' : 'var(--color-danger)',
     marginTop: '0.75rem',
   } as React.CSSProperties);
 
   return (
-    <div style={{ maxWidth: '560px', margin: '2.5rem auto', padding: '0 1rem' }}>
-
-      {/* Avatar + name header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '2rem' }}>
+    <div className="page-wrap profile-page">
+      <div className="profile-heading">
         {avatar ? (
           <img src={avatar} alt={name} width={64} height={64} style={{ borderRadius: '50%', objectFit: 'cover' }} />
         ) : (
           <span style={{
             width: 64, height: 64, borderRadius: '50%',
-            background: 'var(--color-accent)',
+            background: 'var(--color-primary)',
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             fontSize: '1.5rem', fontWeight: 700, color: '#fff', flexShrink: 0,
           }}>
@@ -136,18 +122,18 @@ export default function ProfilePage() {
           </span>
         )}
         <div>
-          <p style={{ fontWeight: 600, fontSize: '1.1rem' }}>{name || 'Your Profile'}</p>
+          <h1>{name || 'Your Profile'}</h1>
           <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>{email}</p>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '0.25rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.75rem', flexWrap: 'wrap' }}>
-        <button style={tabStyle('profile')} onClick={() => setActiveSection('profile')}>Profile</button>
-        <button style={tabStyle('password')} onClick={() => setActiveSection('password')}>Password</button>
-        <button style={tabStyle('notifications')} onClick={() => setActiveSection('notifications')}>Notifications</button>
-        <button style={tabStyle('delete')} onClick={() => setActiveSection('delete')}>Delete Account</button>
-      </div>
+      <nav className="page-tabs" aria-label="Account settings">
+        {(['profile', 'password', 'notifications', 'delete'] as const).map(key => (
+          <button key={key} aria-pressed={activeSection === key} onClick={() => setActiveSection(key)}>
+            {{ profile: 'Profile', password: 'Password', notifications: 'Notifications', delete: 'Delete account' }[key]}
+          </button>
+        ))}
+      </nav>
 
       {/* Profile Section */}
       {activeSection === 'profile' && (
@@ -200,7 +186,7 @@ export default function ProfilePage() {
       {activeSection === 'notifications' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <p style={{ fontSize: '0.78rem', fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--color-text-muted)', marginBottom: '0.25rem' }}>
-            Push Device
+            This device
           </p>
           <p style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>
             Enable push notifications to get alerted even when dropzone isn't open.
@@ -214,7 +200,7 @@ export default function ProfilePage() {
       {activeSection === 'delete' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div className="card" style={{ borderColor: 'rgba(224,92,92,0.3)' }}>
-            <p style={{ fontWeight: 600, color: 'var(--color-danger)', marginBottom: '0.5rem' }}>⚠️ Delete Account</p>
+            <p style={{ fontWeight: 600, color: 'var(--color-danger)', marginBottom: '0.5rem' }}>Delete account</p>
             <p style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
               This will permanently delete your account, all your posts, reactions, and group memberships. This cannot be undone.
             </p>

@@ -33,9 +33,9 @@ export default function ChangePasswordPage() {
   }
 
   return (
-    <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
-      <div className="card" style={{ width: '100%', maxWidth: 400, padding: '2rem' }}>
-        <h1 style={{ fontWeight: 700, fontSize: '1.2rem', marginBottom: '0.25rem' }}>🔑 Change Password</h1>
+    <div className="entry-page">
+      <div className="card entry-panel">
+        <h1 style={{ fontWeight: 700, fontSize: '1.2rem', marginBottom: '0.25rem' }}>Change password</h1>
         <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', marginBottom: '1.5rem' }}>Update your dropzone password.</p>
 
         {success ? (
@@ -43,7 +43,7 @@ export default function ChangePasswordPage() {
             <p style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>✅</p>
             <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>Password updated!</p>
             <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginBottom: '1.25rem' }}>You can now log in with your new password.</p>
-            <Link href="/groups" style={{ padding: '0.5rem 1.25rem', borderRadius: 'var(--radius-sm)', background: 'var(--color-accent, #5b6af7)', color: '#fff', fontWeight: 600, textDecoration: 'none', display: 'inline-block' }}>Back to feed</Link>
+            <Link href="/groups" style={{ padding: '0.5rem 1.25rem', borderRadius: 'var(--radius-sm)', background: 'var(--color-accent)', color: '#102221', fontWeight: 600, textDecoration: 'none', display: 'inline-block' }}>Back to feed</Link>
           </div>
         ) : (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -64,7 +64,7 @@ export default function ChangePasswordPage() {
             </div>
             {error && <p style={{ fontSize: '0.82rem', color: 'var(--color-danger, #e05c5c)' }}>{error}</p>}
             <button type="submit" disabled={loading}
-              style={{ padding: '0.6rem', borderRadius: 'var(--radius-sm)', background: 'var(--color-accent, #5b6af7)', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer', opacity: loading ? 0.6 : 1 }}>
+              style={{ padding: '0.6rem', borderRadius: 'var(--radius-sm)', background: 'var(--color-accent)', color: '#102221', border: 'none', fontWeight: 600, cursor: 'pointer', opacity: loading ? 0.6 : 1 }}>
               {loading ? 'Saving...' : 'Update Password'}
             </button>
             <Link href="/profile" style={{ textAlign: 'center', fontSize: '0.82rem', color: 'var(--color-text-muted)', textDecoration: 'none' }}>← Back to profile</Link>

@@ -1,4 +1,5 @@
 'use client';
+import { Bell, Heart, Link2, MessageCircle, User, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -133,44 +134,34 @@ export default function AdminPage() {
     </div>
   );
 
-  const TAB_STYLE = (active: boolean): React.CSSProperties => ({
-    padding: '0.45rem 1rem', borderRadius: 'var(--radius-sm)', fontSize: '0.875rem', fontWeight: active ? 600 : 400,
-    background: active ? 'var(--color-accent, #5b6af7)' : 'transparent',
-    color: active ? '#fff' : 'var(--color-text-muted)',
-    border: 'none', cursor: 'pointer', transition: 'all 0.12s',
-  });
-
   const totalPosts = stats?.posts ?? 0;
 
   return (
-    <div style={{ maxWidth: 860, margin: '0 auto', padding: '1.5rem 1rem' }}>
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1 style={{ fontWeight: 700, fontSize: '1.3rem', marginBottom: '0.25rem' }}>🛡️ Server Admin</h1>
-        <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>Manage users and content across Dropzone.</p>
+    <div className="page-wrap admin-page">
+      <div className="page-heading">
+        <div><h1>Server admin</h1><p>Manage people, posts and storage.</p></div>
       </div>
-
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '1.25rem', padding: '0.3rem', background: 'var(--color-surface-2)', borderRadius: 'var(--radius-md)', width: 'fit-content' }}>
-        <button style={TAB_STYLE(tab === 'users')} onClick={() => setTab('users')}>Users ({users.length})</button>
-        <button style={TAB_STYLE(tab === 'posts')} onClick={() => setTab('posts')}>Posts</button>
-        <button style={TAB_STYLE(tab === 'stats')} onClick={() => setTab('stats')}>📊 Stats</button>
-      </div>
+      <nav className="page-tabs" aria-label="Administration">
+        <button aria-pressed={tab === 'users'} onClick={() => setTab('users')}>Users ({users.length})</button>
+        <button aria-pressed={tab === 'posts'} onClick={() => setTab('posts')}>Posts</button>
+        <button aria-pressed={tab === 'stats'} onClick={() => setTab('stats')}>Stats</button>
+      </nav>
 
       {/* Users tab */}
       {tab === 'users' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
           {users.map(u => (
-            <div key={u.id} className="card" style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div key={u.id} className="admin-row admin-u">
               {u.avatar
                 ? <img src={u.avatar} alt={u.name} style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-                : <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--color-accent, #5b6af7)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: '0.85rem', flexShrink: 0 }}>{u.name[0].toUpperCase()}</div>
+                : <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: '0.85rem', flexShrink: 0 }}>{u.name[0].toUpperCase()}</div>
               }
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                   <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{u.name}</span>
-                  {u.isSiteAdmin && <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '0.1rem 0.4rem', borderRadius: 'var(--radius-full)', background: 'var(--color-accent, #5b6af7)', color: '#fff' }}>ADMIN</span>}
+                  {u.isSiteAdmin && <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '0.1rem 0.4rem', borderRadius: 'var(--radius-full)', background: 'var(--color-primary)', color: '#fff' }}>ADMIN</span>}
                 </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{u.email} &bull; {u._count.posts} posts &bull; {u._count.memberships} groups</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{u.email} &bull; {u._count.posts} {u._count.posts === 1 ? 'post' : 'posts'} &bull; {u._count.memberships} {u._count.memberships === 1 ? 'group' : 'groups'}</div>
               </div>
               <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 <button onClick={() => toggleAdmin(u.id, u.isSiteAdmin)}
@@ -196,7 +187,7 @@ export default function AdminPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
           {posts.length === 0 && <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>No posts yet.</p>}
           {posts.map(p => (
-            <div key={p.id} className="card" style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+            <div key={p.id} className="admin-row admin-p">
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.15rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.url || p.note || '(upload)'}</div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
@@ -220,17 +211,17 @@ export default function AdminPage() {
           ) : (
             <>
               {/* Stat tiles */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
                 {[
-                  { label: 'Users', value: stats?.users, icon: '👤' },
-                  { label: 'Groups', value: stats?.groups, icon: '👥' },
-                  { label: 'Posts', value: stats?.posts, icon: '🔗' },
-                  { label: 'Comments', value: stats?.comments, icon: '💬' },
-                  { label: 'Reactions', value: stats?.reactions, icon: '❤️' },
-                  { label: 'Push Subs', value: stats?.pushSubscriptions, icon: '🔔' },
+                  { label: 'Users', value: stats?.users, icon: User },
+                  { label: 'Groups', value: stats?.groups, icon: Users },
+                  { label: 'Posts', value: stats?.posts, icon: Link2 },
+                  { label: 'Comments', value: stats?.comments, icon: MessageCircle },
+                  { label: 'Reactions', value: stats?.reactions, icon: Heart },
+                  { label: 'Push Subs', value: stats?.pushSubscriptions, icon: Bell },
                 ].map(s => (
                   <div key={s.label} className="card" style={{ padding: '0.9rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '1.4rem', marginBottom: '0.25rem' }}>{s.icon}</div>
+                    <div style={{ fontSize: '1.4rem', marginBottom: '0.25rem' }}><s.icon size={19} color="var(--color-accent)"/></div>
                     <div style={{ fontSize: '1.4rem', fontWeight: 700, lineHeight: 1 }}>{s.value ?? '–'}</div>
                     <div style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', marginTop: '0.2rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{s.label}</div>
                   </div>
@@ -239,7 +230,7 @@ export default function AdminPage() {
 
               {/* Posts by group */}
               <div className="card" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
-                <h2 style={{ fontWeight: 700, fontSize: '1rem', marginBottom: '1rem' }}>📊 Posts by Group</h2>
+                <h2 style={{ fontWeight: 700, fontSize: '1rem', marginBottom: '1rem' }}>Drops by group</h2>
                 {!stats?.groupStats?.length ? (
                   <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>No groups yet.</p>
                 ) : (
@@ -255,7 +246,7 @@ export default function AdminPage() {
                             </span>
                           </div>
                           <div style={{ height: 6, borderRadius: 99, background: 'var(--color-surface-offset)', overflow: 'hidden' }}>
-                            <div style={{ height: '100%', borderRadius: 99, width: `${pct}%`, background: 'var(--color-accent, #5b6af7)', transition: 'width 0.6s ease', minWidth: g._count.posts > 0 ? 4 : 0 }} />
+                            <div style={{ height: '100%', borderRadius: 99, width: `${pct}%`, background: 'var(--color-accent)', transition: 'width 0.6s ease', minWidth: g._count.posts > 0 ? 4 : 0 }} />
                           </div>
                         </div>
                       );
@@ -268,7 +259,7 @@ export default function AdminPage() {
               {storage && (
                 <div className="card" style={{ padding: '1.25rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '0.75rem' }}>
-                    <h2 style={{ fontWeight: 700, fontSize: '1rem' }}>📁 Upload Storage</h2>
+                    <h2 style={{ fontWeight: 700, fontSize: '1rem' }}>Upload storage</h2>
                     <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>{storage.usedFormatted} / {storage.totalFormatted}</span>
                   </div>
                   <div style={{ height: 8, borderRadius: 99, background: 'var(--color-surface-offset)', overflow: 'hidden', marginBottom: '0.4rem' }}>
@@ -292,7 +283,7 @@ export default function AdminPage() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '1rem' }}
           onClick={e => { if (e.target === e.currentTarget) setResetModal(null); }}>
           <div className="card" style={{ maxWidth: 400, width: '100%', padding: '1.5rem' }}>
-            <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>🔑 Reset Password</h3>
+            <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Reset password</h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', marginBottom: '1.25rem' }}>
               Set a new password for <strong>{resetModal.name}</strong>.
             </p>
@@ -301,7 +292,7 @@ export default function AdminPage() {
                 <p style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>✅</p>
                 <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>Password reset!</p>
                 <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginBottom: '1rem' }}>Let {resetModal.name} know their new password.</p>
-                <button onClick={() => setResetModal(null)} style={{ padding: '0.5rem 1.25rem', borderRadius: 'var(--radius-sm)', background: 'var(--color-accent, #5b6af7)', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 600 }}>Done</button>
+                <button onClick={() => setResetModal(null)} style={{ padding: '0.5rem 1.25rem', borderRadius: 'var(--radius-sm)', background: 'var(--color-primary)', color: '#fff', border: 'none', cursor: 'pointer', fontWeight: 600 }}>Done</button>
               </div>
             ) : (
               <>
