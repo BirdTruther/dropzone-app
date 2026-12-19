@@ -1,0 +1,13 @@
+ALTER TABLE "User" ADD COLUMN "bio" TEXT;
+
+CREATE TABLE "AvatarImage" (
+    "userId" TEXT PRIMARY KEY REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "data" BYTEA NOT NULL
+);
+
+CREATE TABLE "Bookmark" (
+    "userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "postId" TEXT NOT NULL REFERENCES "Post"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    PRIMARY KEY ("userId", "postId")
+);
+CREATE INDEX "Bookmark_postId_idx" ON "Bookmark"("postId");

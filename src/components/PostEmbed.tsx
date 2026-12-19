@@ -21,6 +21,7 @@ function useInView(ref: React.RefObject<HTMLElement | null>, rootMargin = '200px
     const el = ref.current;
     if (!el) return;
     if (inView) return;
+    if (!('IntersectionObserver' in window)) { setInView(true); return; }
     const obs = new IntersectionObserver(
       ([entry]) => { if (entry.isIntersecting) { setInView(true); obs.disconnect(); } },
       { rootMargin }
@@ -82,250 +83,96 @@ function LinkPreviewFallback({ url, sourceLabel, preview, errorMsg, onRetry }: {
   );
 }
 
-// 'verifying' = poll said ready, HEAD-checking the file is fully servable
-type FBState = 'checking' | 'pending' | 'verifying' | 'ready' | 'error';
-
-// Poll backoff (v0.99.4): check fast while a download is fresh, then slow
-// down — 3×4s + 3×10s + 3×30s ≈ 2 minutes total, then the link-preview
-// fallback. The old behaviour polled every 4s for up to 5 minutes.
-const POLL_DELAYS = [4000, 4000, 4000, 10000, 10000, 10000, 30000, 30000, 30000];
-const MAX_POLLS = POLL_DELAYS.length;
-// How many times to retry the HEAD check before giving up
-const MAX_HEAD_RETRIES = 5;
-const HEAD_RETRY_DELAY = 800;
-
-// How far ahead of the viewport a video starts its status check / download
-// trigger (v0.99.4): 1200px is roughly the next 2 posts, so the next video
-// is usually ready by the time you scroll to it — without polling every
-// video in the feed on page load.
-const VIDEO_PRELOAD_MARGIN = '1200px';
-
+// The video element verifies the real stream. A successful HEAD response alone
+// cannot establish that the browser can decode the file.
 function ArchivedVideoEmbed({ url, apiPath, sourceLabel, preview }: { url: string; apiPath: string; sourceLabel: string; preview?: LinkPreview }) {
-  const stateRef = useRef<FBState>('checking');
-  const [displayState, setDisplayState] = useState<FBState>('checking');
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const pollCount = useRef(0);
-  const headRetries = useRef(0);
-  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const postFired = useRef(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(containerRef, VIDEO_PRELOAD_MARGIN);
+  const container = useRef<HTMLDivElement>(null);
+  const near = useInView(container, '1200px');
+  const [attempt, setAttempt] = useState(0);
+  const [video, setVideo] = useState('');
+  const [error, setError] = useState('');
+  const [loaded, setLoaded] = useState(false);
 
-  function setFBState(s: FBState) {
-    stateRef.current = s;
-    setDisplayState(s);
-  }
+  useEffect(() => {
+    if (!near || video || error) return;
+    let stopped = false;
+    let busy = false;
+    let needsStart = attempt > 0;
+    let polls = 0;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController | undefined;
 
-  function scheduleNextPoll(delayMs?: number) {
-    if (pollTimer.current) clearTimeout(pollTimer.current);
-    const delay = delayMs ?? POLL_DELAYS[Math.min(pollCount.current, POLL_DELAYS.length - 1)];
-    pollTimer.current = setTimeout(doCheck, delay);
-  }
-
-  /**
-   * HEAD-verify the video URL so the browser never sees a partially-written file.
-   * Retries up to MAX_HEAD_RETRIES times with HEAD_RETRY_DELAY ms between attempts.
-   * Only sets state to 'ready' once the server confirms Content-Type: video/mp4.
-   */
-  function verifyAndShow(vUrl: string) {
-    setFBState('verifying');
-    function attempt() {
-      fetch(vUrl, { method: 'HEAD' })
-        .then(res => {
-          const ct = res.headers.get('content-type') ?? '';
-          if (res.ok && ct.includes('video')) {
-            // File is fully written and correctly typed — safe to show the player
-            setVideoUrl(vUrl);
-            setFBState('ready');
-          } else if (headRetries.current < MAX_HEAD_RETRIES) {
-            headRetries.current += 1;
-            pollTimer.current = setTimeout(attempt, HEAD_RETRY_DELAY);
-          } else {
-            // Fallback: show anyway — player will handle it
-            setVideoUrl(vUrl);
-            setFBState('ready');
-          }
-        })
-        .catch(() => {
-          if (headRetries.current < MAX_HEAD_RETRIES) {
-            headRetries.current += 1;
-            pollTimer.current = setTimeout(attempt, HEAD_RETRY_DELAY);
-          } else {
-            setVideoUrl(vUrl);
-            setFBState('ready');
-          }
+    async function check() {
+      if (stopped || busy || document.hidden) return;
+      busy = true;
+      const post = needsStart;
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), 12000);
+      try {
+        const response = await fetch(post ? apiPath : apiPath + '?url=' + encodeURIComponent(url), {
+          signal: controller.signal, cache: 'no-store',
+          ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, retry: attempt > 0 }) } : {}),
         });
-    }
-    attempt();
-  }
-
-  const doCheckRef = useRef<() => void>(() => {});
-  doCheckRef.current = function doCheck() {
-    if (stateRef.current === 'ready' || stateRef.current === 'error' || stateRef.current === 'verifying') return;
-    // Don't poll while the tab is hidden — the visibility listener below
-    // resumes the check as soon as the tab is visible again.
-    if (typeof document !== 'undefined' && document.hidden) return;
-
-    if (pollCount.current >= MAX_POLLS) {
-      setFBState('error');
-      setErrorMsg(`Video is taking too long to process. Try opening it on ${sourceLabel} directly.`);
-      return;
-    }
-    pollCount.current += 1;
-
-    fetch(`${apiPath}?url=${encodeURIComponent(url)}`)
-      .then(r => r.json())
-      .then((data: any) => {
-        if (data.status === 'ready' && data.url) {
-          // Don't show the player yet — HEAD-verify first
-          headRetries.current = 0;
-          verifyAndShow(data.url);
-        } else if (data.status === 'pending') {
-          setFBState('pending');
-          scheduleNextPoll();
-        } else if (data.status === 'not_started') {
-          if (!postFired.current) {
-            postFired.current = true;
-            // Fail fast: a 422 from the download POST means the video is
-            // blocked / login-only / deleted — don't spin for 5 minutes,
-            // show the link-preview fallback right away. A success returns
-            // { url } directly, a 202 returns { status: 'pending' }.
-            fetch(apiPath, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ url }),
-            })
-              .then(r => r.json().catch(() => ({})))
-              .then((postData: any) => {
-                if (stateRef.current === 'error' || stateRef.current === 'ready') return;
-                if (postData?.url) {
-                  headRetries.current = 0;
-                  verifyAndShow(postData.url);
-                } else if (postData?.error) {
-                  setErrorMsg(postData.error);
-                  setFBState('error');
-                } else {
-                  setFBState('pending');
-                  scheduleNextPoll();
-                }
-              })
-              .catch(() => { setFBState('pending'); scheduleNextPoll(); });
-            setFBState('pending');
-            return;
-          }
-          setFBState('pending');
-          scheduleNextPoll();
-        } else if (data.error) {
-          setErrorMsg(data.error);
-          setFBState('error');
-        } else {
-          scheduleNextPoll();
-        }
-      })
-      .catch(() => scheduleNextPoll());
-  };
-
-  function doCheck() { doCheckRef.current(); }
-
-  // Don't start the status check until the video is in / near view — the
-  // old code started polling every archived video in the feed on mount.
-  useEffect(() => {
-    if (!inView) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    const jitter = Math.random() * 800;
-    pollTimer.current = setTimeout(doCheck, jitter);
-    return () => { if (pollTimer.current) clearTimeout(pollTimer.current); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inView, url]);
-
-  // Pause polling while the tab is hidden; resume shortly after it becomes
-  // visible again (only while still checking / pending).
-  useEffect(() => {
-    function onVisibility() {
-      if (document.hidden) {
-        if (pollTimer.current) clearTimeout(pollTimer.current);
-      } else if (stateRef.current === 'checking' || stateRef.current === 'pending') {
-        scheduleNextPoll(500);
+        const data = await response.json();
+        if (stopped) return;
+        if (response.status >= 500) throw new Error();
+        if (data.error) return setError(data.error);
+        if (!response.ok) throw new Error();
+        if (data.url) return setVideo(data.url);
+        needsStart = data.status === 'not_started';
+        failures = 0;
+      } catch {
+        if (stopped) return;
+        needsStart = false;
+        if (++failures >= 3) return setError('Video service unavailable. Try again shortly.');
+      } finally {
+        clearTimeout(timeout);
+        busy = false;
       }
+      if (++polls >= 14) return setError('Still processing. Try again in a moment.');
+      timer = setTimeout(check, needsStart && !post ? 0 : Math.min(8000, polls * 1000));
     }
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
-  function retryDownload() {
-    postFired.current = false;
-    pollCount.current = 0;
-    headRetries.current = 0;
-    setErrorMsg(null);
-    setVideoUrl(null);
-    setFBState('checking');
-    if (pollTimer.current) clearTimeout(pollTimer.current);
-    fetch(apiPath, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-    })
-      .then(r => r.json().catch(() => ({})))
-      .then((postData: any) => {
-        if (postData?.url) {
-          headRetries.current = 0;
-          verifyAndShow(postData.url);
-        } else if (postData?.error) {
-          setErrorMsg(postData.error);
-          setFBState('error');
-        } else {
-          scheduleNextPoll(2000);
-        }
-      })
-      .catch(() => scheduleNextPoll(2000));
-  }
+    function resume() {
+      clearTimeout(timer);
+      if (!document.hidden) void check();
+    }
+    document.addEventListener('visibilitychange', resume);
+    void check();
+    return () => {
+      stopped = true;
+      controller?.abort();
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [url, apiPath, attempt, near, video, error]);
 
-  // Not near the viewport yet: render a same-size placeholder and make no
-  // network requests at all. Once inView flips true it stays true, so the
-  // placeholder unmounting here never stops a check that already started.
-  if (!inView) {
-    return (
-      <div ref={containerRef} style={{ position: 'relative', paddingBottom: '56.25%', height: 0, borderRadius: 8, marginBottom: '0.5rem', background: 'var(--color-surface-2)', overflow: 'hidden' }}>
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>
-          Loading…
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!video || loaded || error) return;
+    const timeout = setTimeout(() => setError('Playback timed out.'), 15000);
+    return () => clearTimeout(timeout);
+  }, [video, loaded, error]);
 
-  if (displayState === 'error') {
-    return (
-      <LinkPreviewFallback url={url} sourceLabel={sourceLabel} preview={preview} errorMsg={errorMsg} onRetry={retryDownload} />
-    );
-  }
+  if (error) return (
+    <LinkPreviewFallback url={url} sourceLabel={sourceLabel} preview={preview} errorMsg={error}
+      onRetry={() => { setVideo(''); setError(''); setLoaded(false); setAttempt(n => n + 1); }}/>
+  );
 
-  if (displayState === 'ready' && videoUrl) {
-    return (
-      <div style={{ borderRadius: 8, overflow: 'hidden', marginBottom: '0.5rem', background: '#000' }}>
-        <video
-          src={videoUrl}
-          controls
-          playsInline
-          preload="none"
-          style={{ width: '100%', maxHeight: 520, display: 'block' }}
-        />
-      </div>
-    );
-  }
-
-  // checking / pending / verifying — spinner
   return (
-    <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, borderRadius: 8, marginBottom: '0.5rem', background: 'var(--color-surface-2)', overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
-          style={{ opacity: 0.5, animation: 'fbSpin 1.2s linear infinite' }}>
-          <circle cx="12" cy="12" r="10" strokeDasharray="40 20" />
-        </svg>
-        {displayState === 'checking' ? 'Loading…' : `Preparing ${sourceLabel} video…`}
-        <style>{`@keyframes fbSpin { to { transform: rotate(360deg); } }`}</style>
-      </div>
+    <div ref={container} className="archive-player">
+      {!loaded && <div className="archive-preview">
+        {preview?.image && <img src={preview.image} alt="" loading="lazy" onError={e => e.currentTarget.hidden = true}/>}
+        <span>{near ? 'Preparing clip…' : sourceLabel}</span>
+        <a href={url} target="_blank" rel="noopener noreferrer">Watch on {sourceLabel} ↗</a>
+      </div>}
+      {video && <video src={video} playsInline controls={loaded} preload="metadata" hidden={!loaded}
+        onLoadedMetadata={e => {
+          if (e.currentTarget.videoWidth && e.currentTarget.duration > 0) setLoaded(true);
+          else setError('Could not read this clip.');
+        }}
+        onError={() => setError('This browser could not play the clip.')}/>}
     </div>
   );
 }
@@ -382,9 +229,9 @@ export default function PostEmbed({ url, preview }: Props) {
   }, [embed.type, twitterInView, url]);
 
   if (embed.type === 'none') return null;
-  if (embed.type === 'tiktok-video') return <ArchivedVideoEmbed url={url} apiPath="/api/fetch-tiktok" sourceLabel="TikTok" preview={preview} />;
-  if (embed.type === 'facebook-video') return <ArchivedVideoEmbed url={url} apiPath="/api/fetch-facebook" sourceLabel="Facebook" preview={preview} />;
-  if (embed.type === 'pov-video') return <ArchivedVideoEmbed url={url} apiPath="/api/fetch-pov" sourceLabel="POV" preview={preview} />;
+  if (embed.type === 'tiktok-video') return <ArchivedVideoEmbed key={url} url={url} apiPath="/api/fetch-tiktok" sourceLabel="TikTok" preview={preview} />;
+  if (embed.type === 'facebook-video') return <ArchivedVideoEmbed key={url} url={url} apiPath="/api/fetch-facebook" sourceLabel="Facebook" preview={preview} />;
+  if (embed.type === 'pov-video') return <ArchivedVideoEmbed key={url} url={url} apiPath="/api/fetch-pov" sourceLabel="POV" preview={preview} />;
 
   if (embed.type === 'twitter') {
     return (

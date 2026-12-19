@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { fetchLinkPreview } from '@/lib/og';
+import { dropContent, queueArchive } from '@/lib/dropContent';
 import { notifyGroupMembers } from '@/lib/notifications';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const filter = search.get('filter');
   const query = search.get('q')?.trim();
   const conditions: Prisma.PostWhereInput[] = [cursorWhere];
-  if (filter === 'Saved') conditions.push({ id: { in: search.get('saved')?.split(',') ?? [] } });
+  if (filter === 'Saved') conditions.push({ bookmarks: { some: { userId: session.user.id } } });
   if (filter === 'Links') conditions.push({ url: { not: '' } });
   if (filter === 'Images') conditions.push({ uploadType: 'image' });
   if (filter === 'Videos') {
@@ -61,6 +61,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     include: {
       author: { select: { id: true, name: true, avatar: true } },
       reactions: true,
+      bookmarks: { where: { userId: session.user.id }, select: { postId: true } },
       _count: { select: { comments: true } },
       comments: {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -78,7 +79,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const page = hasMore ? posts.slice(0, limit) : posts;
   const last = page[page.length - 1];
   return NextResponse.json({
-    posts: page,
+    posts: page.map(({ bookmarks, ...post }) => ({ ...post, saved: bookmarks.length > 0 })),
     hasMore,
     nextCursor: hasMore && last
       ? { before: last.createdAt.toISOString(), beforeId: last.id }
@@ -93,17 +94,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     where: { userId_groupId: { userId: session.user.id, groupId: params.id } },
   });
   if (!member) return NextResponse.json({ error: 'Not a member' }, { status: 403 });
-  const { url, note } = await req.json();
-  if (!url) return NextResponse.json({ error: 'URL required' }, { status: 400 });
-  const preview = await fetchLinkPreview(url);
+  const content = await dropContent(await req.json());
+  if (!content) return NextResponse.json({ error: 'Enter a valid link or text up to 4,000 characters.' }, { status: 400 });
   const post = await prisma.post.create({
     data: {
-      url,
-      note: note ?? null,
-      title: preview.title ?? null,
-      description: preview.description ?? null,
-      image: preview.image ?? null,
-      siteName: preview.siteName ?? null,
+      ...content,
       authorId: session.user.id,
       groupId: params.id,
     },
@@ -114,7 +109,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   });
 
   // Notify all other group members about the new post
-  const postTitle = preview.title ? `"${preview.title.slice(0, 40)}${preview.title.length > 40 ? '…' : ''}"` : 'a link';
+  queueArchive(post.url);
+  const postTitle = post.title ? '“' + post.title.slice(0, 40) + '”' : post.url ? 'a link' : 'a message';
   notifyGroupMembers({
     groupId: params.id,
     actorId: session.user.id,

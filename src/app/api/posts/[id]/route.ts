@@ -1,3 +1,4 @@
+import { dropContent, queueArchive } from '@/lib/dropContent';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -29,4 +30,23 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   await prisma.post.delete({ where: { id: params.id } });
 
   return NextResponse.json({ success: true });
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  const userId = (await getServerSession(authOptions))?.user?.id;
+  if (!userId) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
+  const post = await prisma.post.findFirst({
+    where: { id: params.id, authorId: userId, group: { members: { some: { userId } } } },
+  });
+  if (!post) return NextResponse.json({ error: 'Cannot edit this drop.' }, { status: 403 });
+  const body = await req.json();
+  const url = body.url ?? post.url;
+  const note = typeof body.note === 'string' ? body.note.trim() : post.note;
+  const content = url === post.url
+    ? ((url || post.uploadUrl || note) && (note?.length ?? 0) <= 4000 ? { note: note || null } : null)
+    : await dropContent({ url, note }, !!post.uploadUrl);
+  if (!content) return NextResponse.json({ error: 'Enter a valid link or text up to 4,000 characters.' }, { status: 400 });
+  const updated = await prisma.post.update({ where: { id: post.id }, data: content });
+  if (updated.url !== post.url) queueArchive(updated.url);
+  return NextResponse.json(updated);
 }

@@ -29,12 +29,12 @@ export async function GET(
       id: true,
       role: true,
       joinedAt: true,
-      user: { select: { id: true, name: true, avatar: true, email: true } },
+      user: { select: { id: true, name: true, avatar: true, bio: true, email: true } },
     },
   });
 
   return NextResponse.json(
-    members.map(m => ({ id: m.user.id, name: m.user.name, avatar: m.user.avatar, email: m.user.email, role: m.role, joinedAt: m.joinedAt }))
+    members.map(m => ({ id: m.user.id, name: m.user.name, avatar: m.user.avatar, bio: m.user.bio, email: m.user.email, role: m.role, joinedAt: m.joinedAt }))
   );
 }
 

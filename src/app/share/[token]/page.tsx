@@ -1,10 +1,11 @@
+import AvatarImage from '@/components/AvatarImage';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { existsSync } from 'fs';
 import path from 'path';
-import crypto from 'crypto';
+import { archiveStatus } from '@/lib/videoArchive';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { timeAgo, isoDate, fullDate } from '@/lib/timeAgo';
@@ -28,10 +29,6 @@ function isTikTokUrl(url: string | null): boolean {
   } catch { return false; }
 }
 
-function tiktokCacheFilename(url: string): string | null {
-  if (!isTikTokUrl(url)) return null;
-  return `tt_${crypto.createHash('sha256').update(url).digest('hex').slice(0, 16)}.mp4`;
-}
 
 async function getPost(token: string) {
   const share = await prisma.shareToken.findUnique({
@@ -134,14 +131,9 @@ export default async function SharePage({ params }: { params: { token: string } 
   let fbVideoReady = false;
   if (isFbVideo && post.url) {
     const povFilename = povCacheFilename(post.url);
-    const ttFilename = tiktokCacheFilename(post.url);
-    const fileName = povFilename
-      ? povFilename
-      : ttFilename
-      ? ttFilename
-      : `fb_${crypto.createHash('sha256').update(post.url).digest('hex').slice(0, 16)}.mp4`;
-    const filePath = path.join(process.cwd(), 'public', 'uploads', fileName);
-    fbVideoReady = existsSync(filePath);
+    fbVideoReady = povFilename
+      ? existsSync(path.join(process.cwd(), 'public', 'uploads', povFilename))
+      : (await archiveStatus(isTikTok ? 'tt' : 'fb', post.url).catch(() => null))?.status === 'ready';
   }
 
   // Use the public media proxy for all uploaded media in the page UI too,
@@ -167,14 +159,14 @@ export default async function SharePage({ params }: { params: { token: string } 
 
           {/* Uploaded video — uses public media proxy */}
           {isUploadedVideo && (
-            <video controls autoPlay={false} style={{ width: '100%', maxHeight: 400, background: '#000', display: 'block' }}>
+            <video controls playsInline preload="metadata" autoPlay={false} style={{ width: '100%', maxHeight: 400, background: '#000', display: 'block' }}>
               <source src={mediaProxyUrl} type="video/mp4" />
             </video>
           )}
 
           {/* Archived video — ready to play */}
           {isFbVideo && fbVideoReady && fbVideoUrl && (
-            <video controls autoPlay={false} style={{ width: '100%', maxHeight: 400, background: '#000', display: 'block' }}>
+            <video controls playsInline preload="metadata" autoPlay={false} style={{ width: '100%', maxHeight: 400, background: '#000', display: 'block' }}>
               <source src={fbVideoUrl} type="video/mp4" />
             </video>
           )}
@@ -187,7 +179,7 @@ export default async function SharePage({ params }: { params: { token: string } 
                 <polyline points="12 6 12 12 16 14" />
               </svg>
               <p style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem', textAlign: 'center', maxWidth: 260 }}>
-                Video is being prepared — check back in a moment or open in Dropzone.
+                This clip isn’t available here yet. Use the original link below or check back later.
               </p>
             </div>
           )}
@@ -205,7 +197,7 @@ export default async function SharePage({ params }: { params: { token: string } 
           <div style={{ padding: '1rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
               {post.author.avatar
-                ? <img src={post.author.avatar} alt={post.author.name} width={24} height={24} style={{ borderRadius: '50%', objectFit: 'cover' }} />
+                ? <AvatarImage src={post.author.avatar} name={post.author.name} size={24}/>
                 : <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', fontWeight: 700, color: '#fff' }}>{post.author.name[0].toUpperCase()}</div>
               }
               <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>{post.author.name} shared via dropzone</span>

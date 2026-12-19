@@ -117,3 +117,8 @@ export function getEmbed(url: string, hostname?: string): EmbedInfo {
     return { type: 'none' };
   }
 }
+
+export const embedLabels: Record<EmbedType, string> = {
+  'facebook-video': 'Facebook', 'tiktok-video': 'TikTok', 'pov-video': 'POV',
+  youtube: 'YouTube', twitter: 'X', spotify: 'Spotify', twitch: 'Twitch', none: '',
+};

@@ -1,5 +1,6 @@
 'use client';
 
+import AvatarImage from '@/components/AvatarImage';
 import { usePathname } from 'next/navigation';
 import { Bell, CircleUser, Shield, Users } from 'lucide-react';
 import ChangelogButton from './ChangelogModal';
@@ -9,7 +10,7 @@ import { useEffect, useState } from 'react';
 
 export default function Header() {
   const path = usePathname();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const user = session?.user as { name?: string | null; email?: string | null; image?: string | null } | undefined;
   const [isSiteAdmin, setIsSiteAdmin] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -71,7 +72,7 @@ export default function Header() {
           <Link href="/profile" aria-current={path === '/profile' ? 'page' : undefined}><CircleUser/>Me</Link>
         </nav>
         {!inFeed && <Link className="account-user" href="/profile">
-          {user?.image ? <img src={user.image} alt="" width={32} height={32}/> : <CircleUser/>}
+          <AvatarImage src={user?.image} name={user?.name || "Profile"}/>
           <span>{user?.name || 'Profile'}</span>
         </Link>}
       </header>
@@ -81,7 +82,7 @@ export default function Header() {
   return (
     <header className="public-nav">
       {brand}
-      {user ? <Link href="/groups">My groups</Link> : path !== '/login' && <Link href="/login">Sign in</Link>}
+      {user ? <Link href="/groups">My groups</Link> : status === 'unauthenticated' && path !== '/login' && <Link href={path.startsWith('/join/') ? '/login?callbackUrl=' + encodeURIComponent(path) : '/login'}>Sign in</Link>}
     </header>
   );
 }

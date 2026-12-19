@@ -1,4 +1,5 @@
 'use client';
+import AvatarImage from '@/components/AvatarImage';
 import { Bell, Heart, Link2, MessageCircle, User, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
@@ -153,7 +154,7 @@ export default function AdminPage() {
           {users.map(u => (
             <div key={u.id} className="admin-row admin-u">
               {u.avatar
-                ? <img src={u.avatar} alt={u.name} style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                ? <AvatarImage src={u.avatar} name={u.name} size={36}/>
                 : <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--color-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: '0.85rem', flexShrink: 0 }}>{u.name[0].toUpperCase()}</div>
               }
               <div style={{ flex: 1, minWidth: 0 }}>

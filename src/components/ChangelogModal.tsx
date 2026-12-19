@@ -10,12 +10,13 @@ const Notes = createContext({ open: () => {}, unread: false });
 export function ReleaseNotes({ children }: { children: React.ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [releases, setReleases] = useState<Release[]>();
+  const opened = useRef(false);
   const [unread, setUnread] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   function markSeen(version: string) {
     setUnread(false);
-    try { sessionStorage.setItem('seen_changelog', version); } catch { /* Storage disabled */ }
+    try { localStorage.setItem('seen_changelog', version); } catch { /* Storage disabled */ }
   }
 
   useEffect(() => {
@@ -27,18 +28,27 @@ export function ReleaseNotes({ children }: { children: React.ReactNode }) {
         setReleases(data);
         const version = data[0]?.version;
         if (!version) return;
-        if (dialog.current?.open) markSeen(version);
+        if (opened.current) markSeen(version);
         else {
-          try { setUnread(sessionStorage.getItem('seen_changelog') !== version); }
+          try { setUnread(localStorage.getItem('seen_changelog') !== version); }
           catch { setUnread(true); }
         }
       }).catch(() => { if (!controller.signal.aborted) setReleases([]); });
     return () => controller.abort();
   }, [attempt]);
 
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === 'seen_changelog' && event.newValue === releases?.[0]?.version) setUnread(false);
+    }
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [releases]);
+
   function open() {
     const panel = dialog.current;
     if (!panel) return;
+    opened.current = true;
     panel.showModal();
     panel.querySelector('.release-list')?.scrollTo(0, 0);
     panel.querySelectorAll('details').forEach((section, index) => { section.open = index === 0; });

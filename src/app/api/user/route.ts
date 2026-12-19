@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { email: session.user.email },
-    select: Object.fromEntries(PREF_FIELDS.map(f => [f, true])) as any,
+    select: { bio: true, ...Object.fromEntries(PREF_FIELDS.map(f => [f, true])) },
   });
   if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json(user);
@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest) {
   if (!session?.user?.email) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const body = await req.json();
-  const { name, email, avatar, currentPassword, newPassword } = body;
+  const { name, email, avatar, avatarData, bio, currentPassword, newPassword } = body;
 
   const user = await prisma.user.findUnique({ where: { email: session.user.email } });
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -34,7 +34,35 @@ export async function PATCH(req: NextRequest) {
   const updates: Record<string, any> = {};
 
   if (name?.trim()) updates.name = name.trim();
-  if (avatar !== undefined) updates.avatar = avatar;
+  if (bio !== undefined) {
+    if (typeof bio !== 'string' || bio.length > 240) {
+      return NextResponse.json({ error: 'Bio must be 240 characters or fewer.' }, { status: 400 });
+    }
+    updates.bio = bio.trim() || null;
+  }
+
+  if (avatarData) {
+    if (typeof avatarData !== 'string' || avatarData.length > 180000 || !avatarData.startsWith('data:image/jpeg;base64,')) {
+      return NextResponse.json({ error: 'Invalid profile picture.' }, { status: 400 });
+    }
+    const data = Buffer.from(avatarData.slice(23), 'base64');
+    if (data[0] !== 255 || data[1] !== 216 || data[2] !== 255 || data.at(-2) !== 255 || data.at(-1) !== 217) {
+      return NextResponse.json({ error: 'Invalid profile picture.' }, { status: 400 });
+    }
+    updates.avatarImage = { upsert: { create: { data }, update: { data } } };
+    updates.avatar = '/api/user/avatar?id=' + user.id + '&v=' + Date.now();
+  } else if (avatar !== undefined && avatar !== user.avatar) {
+    if (avatar !== null && typeof avatar !== 'string') return NextResponse.json({ error: 'Invalid avatar.' }, { status: 400 });
+    const value = avatar?.trim() || null;
+    if (value) {
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password || value.length > 1024) throw new Error();
+      } catch { return NextResponse.json({ error: 'Use an HTTPS image URL.' }, { status: 400 }); }
+    }
+    updates.avatar = value;
+    if (user.avatar?.startsWith('/api/user/avatar?')) updates.avatarImage = { delete: true };
+  }
 
   if (email?.trim() && email.trim() !== user.email) {
     const exists = await prisma.user.findUnique({ where: { email: email.trim() } });
@@ -57,7 +85,7 @@ export async function PATCH(req: NextRequest) {
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: updates,
-    select: { id: true, name: true, email: true, avatar: true },
+    select: { id: true, name: true, email: true, avatar: true, bio: true },
   });
 
   return NextResponse.json(updated);

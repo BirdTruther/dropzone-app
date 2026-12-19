@@ -1,8 +1,10 @@
 'use client';
+import AvatarImage from '@/components/AvatarImage';
 import { useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useParams } from 'next/navigation';
 import ChangelogButton from '@/components/ChangelogModal';
+import { groupsChanged, readGroupData, useGroupRevision } from '@/lib/groupChanges';
 import Link from 'next/link';
 import Image from 'next/image';
 import PostEmbed from '@/components/PostEmbed';
@@ -10,15 +12,15 @@ import UploadedVideo from '@/components/UploadedVideo';
 import PullToRefresh from '@/components/PullToRefresh';
 import CommentThread from '@/components/CommentThread';
 import Lightbox from '@/components/Lightbox';
-import { getEmbed } from '@/lib/embed';
+import { getEmbed, embedLabels } from '@/lib/embed';
 import { timeAgo, isoDate, fullDate } from '@/lib/timeAgo';
 
-import { useFeed, filters, type Author, type Reaction } from './useFeed';
-import { Bookmark, Check, Copy, Globe, Link2, Lock, Paperclip, Search, Send, Settings, SmilePlus, Trash2, Users, X } from 'lucide-react';
+import { useFeed, filters, type Author, type Reaction, type Post } from './useFeed';
+import { Bookmark, Check, Copy, Globe, Link2, Lock, Paperclip, Pencil, Search, Send, Settings, SmilePlus, Trash2, Users, X } from 'lucide-react';
 import './feed.css';
 
 interface GroupData { id: string; name: string; emoji: string; inviteCode: string; joinCode?: string; description?: string; role?: string; openInvite?: boolean; isPublic?: boolean; }
-interface Member { id: string; name: string; avatar?: string; email: string; role: string; joinedAt: string; }
+interface Member { bio?: string; id: string; name: string; avatar?: string; email: string; role: string; joinedAt: string; }
 
 const REACTION_OPTIONS = ['❤️', '😂', '🔥', '👀', '😮', '👍'];
 const EMOJI_OPTIONS = ['🔗','🎮','🎵','🎬','📚','💡','🏆','🌍','🍕','😂','🔥','💬','📸','🎨','⚽','🐦','🚀','🛠️','💎','🌙'];
@@ -107,13 +109,16 @@ function GroupFeed({ groupId }: { groupId: string }) {
   const userAvatar: string | undefined = sessionUser?.image ?? undefined;
 
   const [group, setGroup] = useState<GroupData | null>(null);
+  const revision = useGroupRevision();
   const [groups, setGroups] = useState<GroupData[]>([]);
   const [showSearch, setShowSearch] = useState(false);
   const [picker, setPicker] = useState<string | null>(null);
   const [postError, setPostError] = useState('');
   const [groupError, setGroupError] = useState(false);
   const { posts, setPosts, loadPosts, published, ready, error, loadMoreRef, loadingMore,
-    hasMorePosts, loadMorePosts, filter, setFilter, search, setSearch, saved, toggleSave } = useFeed(groupId, group ? userId : undefined);
+    hasMorePosts, loadMorePosts, filter, setFilter, search, setSearch, toggleSave } = useFeed(groupId, group ? userId : undefined);
+  const [editing, setEditing] = useState<Post | null>(null);
+  const [updating, setUpdating] = useState(false);
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
   const [posting, setPosting] = useState(false);
@@ -156,18 +161,19 @@ function GroupFeed({ groupId }: { groupId: string }) {
     if (status === 'unauthenticated') router.push('/login');
     if (status !== 'authenticated') return;
     const controller = new AbortController();
-    fetch('/api/groups', { signal: controller.signal })
+    readGroupData('/api/groups', { signal: controller.signal })
       .then(r => {
         if (!r.ok) throw new Error();
         return r.json();
       }).then((gs: GroupData[]) => {
         const current = gs.find(g => g.id === groupId);
         if (!current) return router.push('/groups');
+        setGroupError(false);
         setGroups(gs);
         setGroup(current);
       }).catch(() => { if (!controller.signal.aborted) setGroupError(true); });
     return () => controller.abort();
-  }, [status, groupId, router]);
+  }, [status, groupId, router, revision]);
 
   // ── Clipboard paste handler ──────────────────────────────────────────────
   useEffect(() => {
@@ -254,6 +260,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
     });
     const data = await res.json(); setEditLoading(false);
     if (!res.ok) return setEditMsg({ type: 'err', text: data.error ?? 'Something went wrong' });
+    groupsChanged();
     setGroup(prev => prev ? { ...prev, name: data.name, emoji: data.emoji, description: data.description, openInvite: data.openInvite, isPublic: data.isPublic } : prev);
     setEditMsg({ type: 'ok', text: 'Group updated!' });
     setTimeout(() => setShowEdit(false), 800);
@@ -291,6 +298,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
     const res = await fetch(`/api/groups/${groupId}/leave`, { method: 'POST' });
     setLeaving(false);
     if (res.ok) {
+      groupsChanged();
       router.push('/groups');
       router.refresh();
     } else {
@@ -325,16 +333,35 @@ function GroupFeed({ groupId }: { groupId: string }) {
     setAddingMember(null);
   }
 
+  async function saveEditPost(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editing || updating) return;
+    setUpdating(true);
+    try {
+      const res = await fetch('/api/posts/' + editing.id, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: editing.url, note: editing.note ?? '' }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || 'Could not save changes.');
+      setPosts(prev => prev.map(p => p.id === editing.id ? { ...p, ...data } : p));
+      setEditing(null);
+      if (search || filter !== 'All drops') loadPosts();
+    } catch { alert('Could not save changes. Try again.'); }
+    finally { setUpdating(false); }
+  }
+
+  const isLink = /^https?:\/\//i.test(url.trim());
   async function submitPost(e: React.FormEvent) {
     e.preventDefault();
     if (!url.trim() || posting || uploading) return;
     setPosting(true);
     setPostError('');
     try {
-      const trimmedUrl = url.trim();
+      const trimmedUrl = isLink ? url.trim() : '';
       const res = await fetch(`/api/groups/${groupId}/posts`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: trimmedUrl, note: note.trim() || undefined }),
+        body: JSON.stringify({ url: trimmedUrl, note: isLink ? note.trim() : [url.trim(), note.trim()].filter(Boolean).join('\n') }),
       });
       if (res.ok) {
         const post = await res.json();
@@ -342,21 +369,15 @@ function GroupFeed({ groupId }: { groupId: string }) {
         setUrl('');
         setNote('');
 
-        // If it's a Facebook, POV or TikTok video, kick off the background download
-        // immediately so the video is cached and ready by the time anyone
-        // tries to watch it. For POV this timing matters: the original
-        // link expires after ~8 hours, so archiving must start on post,
-        // not when someone first opens the share link.
-        const embed = getEmbed(trimmedUrl);
-        if (embed.type === 'facebook-video' || embed.type === 'pov-video' || embed.type === 'tiktok-video') {
-          const apiPath = embed.type === 'pov-video' ? '/api/fetch-pov' : embed.type === 'tiktok-video' ? '/api/fetch-tiktok' : '/api/fetch-facebook';
-          fetch(apiPath, {
+        // POV links expire, so start caching immediately.
+        if (getEmbed(trimmedUrl).type === 'pov-video') {
+          fetch('/api/fetch-pov', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ url: trimmedUrl }),
           }).catch(() => { /* background — errors are handled by the embed component */ });
         }
-      } else setPostError('Could not share that link. Check the address and try again.');
+      } else setPostError((await res.json()).error || 'Could not share this drop.');
     } catch {
       setPostError('Connection lost. Your draft is still here.');
     } finally {
@@ -594,11 +615,12 @@ function GroupFeed({ groupId }: { groupId: string }) {
               {members.map(m => (
                 <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.5rem', borderRadius: 'var(--radius-sm)' }}>
                   {m.avatar
-                    ? <img src={m.avatar} alt={m.name} style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                    ? <AvatarImage src={m.avatar} name={m.name} size={34}/>
                     : <div style={{ width: 34, height: 34, borderRadius: '50%', background: avatarColor(m.name), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.8rem', fontWeight: 700, color: '#fff', flexShrink: 0 }}>{m.name[0].toUpperCase()}</div>
                   }
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name}{m.id === userId && <span style={{ fontWeight: 400, color: 'var(--color-text-muted)', fontSize: '0.8rem' }}> (you)</span>}</div>
+                    {m.bio && <p style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>{m.bio}</p>}
                     <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>Joined {new Date(m.joinedAt).toLocaleDateString()}</div>
                   </div>
                   <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: 'var(--radius-full)', textTransform: 'capitalize', ...ROLE_BADGE[m.role] ?? ROLE_BADGE.member }}>
@@ -627,7 +649,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                       {addResults.map(u => (
                         <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.35rem 0.5rem', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface-2)' }}>
                           {u.avatar
-                            ? <img src={u.avatar} alt={u.name} style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                            ? <AvatarImage src={u.avatar} name={u.name} size={26}/>
                             : <div style={{ width: 26, height: 26, borderRadius: '50%', background: avatarColor(u.name), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#fff', flexShrink: 0 }}>{u.name[0].toUpperCase()}</div>
                           }
                           <span style={{ flex: 1, fontSize: '0.875rem' }}>{u.name}</span>
@@ -687,7 +709,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
           {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f}</button>)}
         </nav>
       </div>
-      {filter === 'Saved' && <p className="feed-status">Saved in this browser for this group.</p>}
+      {filter === 'Saved' && <p className="feed-status">Saved to your account in this group.</p>}
       {error && <button className="btn btn-ghost" onClick={loadPosts}>Couldn’t load drops. Retry</button>}
 
       <form className="drop-composer" onSubmit={e => {
@@ -696,7 +718,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
         else submitPost(e);
       }}>
         {postError && <p role="alert">{postError}</p>}
-        {(uploadFile || url || note) && <input aria-label="Optional note" placeholder="Add a note (optional)" value={note} onChange={e => setNote(e.target.value)} disabled={posting || uploading}/>}
+        {(uploadFile || isLink || note) && <input aria-label="Optional note" placeholder="Add a note (optional)" value={note} onChange={e => setNote(e.target.value)} disabled={posting || uploading}/>}
         <div className="compose-row">
           {uploadFile ? <>
             <button type="button" title="Remove attachment" onClick={() => setUploadFile(null)} disabled={uploading}><X/></button>
@@ -704,7 +726,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
             {uploading && <small>{uploadProgress === 100 ? 'Processing…' : uploadProgress + '%'}</small>}
           </> : <>
             <button type="button" title="Attach an image or video" disabled={posting} onClick={() => fileInputRef.current?.click()}><Paperclip/></button>
-            <input type="url" aria-label="Link to share" placeholder="Paste a link or attach media…" value={url} disabled={posting} onChange={e => { setUrl(e.target.value); setPostError(''); }} required/>
+            <input type="text" maxLength={4000} aria-label="Write a drop or paste a link" placeholder="Write a drop or paste a link…" value={url} disabled={posting} onChange={e => { setUrl(e.target.value); setPostError(''); }} required/>
           </>}
           <button title="Share drop" type="submit" disabled={posting || uploading || (!uploadFile && !url.trim())}>{posting ? 'Sending…' : <Send/>}</button>
         </div>
@@ -721,7 +743,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
             <button onClick={() => { setSearch(''); setFilter('All drops'); }}>Show all drops</button>
           </> : <>
             <h2>Start the conversation</h2>
-            <p>Paste a link below or drop a photo or clip anywhere here.</p>
+            <p>Write a message, paste a link or drop a photo or clip here.</p>
             {canInvite && <button onClick={copyInvite}>{copied ? 'Invite copied!' : 'Invite a friend'}</button>}
           </>}
         </div>
@@ -744,12 +766,20 @@ function GroupFeed({ groupId }: { groupId: string }) {
                   <time dateTime={isoDate(post.createdAt)} title={fullDate(post.createdAt)}>{timeAgo(post.createdAt)}</time>
                   <div className="drop-tools">
                     <button title="Add reaction" aria-expanded={picker === post.id} onClick={() => setPicker(picker === post.id ? null : post.id)}><SmilePlus/></button>
-                    <button title="Save in this browser" aria-pressed={saved.includes(post.id)} onClick={() => toggleSave(post.id)}><Bookmark fill={saved.includes(post.id) ? 'currentColor' : 'none'}/></button>
+                    <button title="Save drop" aria-pressed={!!post.saved} onClick={() => toggleSave(post.id)}><Bookmark fill={!!post.saved ? 'currentColor' : 'none'}/></button>
                     <button title="Copy share link" disabled={sharingId === post.id} onClick={() => sharePost(post.id)}>{sharedId === post.id ? <Check/> : <Link2/>}</button>
+                    {isMyPost && <button title="Edit post" onClick={() => setEditing(post)}><Pencil/></button>}
                     {isMyPost && <button title="Delete post" onClick={() => deletePost(post.id)} disabled={deletingId === post.id}><Trash2/></button>}
                   </div>
                 </div>
-                {post.note && <p className="drop-note">{post.note}</p>}
+                {editing?.id === post.id ? (
+                  <form className="edit-drop" onSubmit={saveEditPost}>
+                    {!!post.url && <input type="url" aria-label="Edit link" value={editing.url} onChange={e => setEditing({ ...editing, url: e.target.value })}/>}
+                    <textarea aria-label="Edit text" maxLength={4000} rows={3} value={editing.note ?? ''} onChange={e => setEditing({ ...editing, note: e.target.value })}/>
+                    <button className="btn btn-primary" disabled={updating}>Save changes</button>
+                    <button type="button" className="btn btn-ghost" disabled={updating} onClick={() => setEditing(null)}>Cancel</button>
+                  </form>
+                ) : post.note && <p className="drop-note">{post.note}</p>}
                 <div className="drop-media">
                   {/* Uploaded video — uses UploadedVideo which handles processing/error/ready states */}
                   {post.uploadType === 'video' && post.uploadUrl && (
@@ -781,7 +811,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                   )}
 
                   {!post.uploadUrl && post.url && (
-                    hasEmbed ? <PostEmbed url={post.url} preview={{ title: post.title, description: post.description, image: post.image, siteName: post.siteName }} /> : (
+                    hasEmbed ? <PostEmbed key={post.url} url={post.url} preview={{ title: post.title, description: post.description, image: post.image, siteName: post.siteName }} /> : (
                       <a className="drop-link" href={post.url} target="_blank" rel="noopener noreferrer">
                         {post.image && <Image src={post.image} alt="" width={60} height={60} loading="lazy" unoptimized />}
                         <div>
@@ -795,7 +825,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
 
                   {hasEmbed && post.url && (
                     <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.4rem' }}>
-                      ↗ Open in {embed.type.charAt(0).toUpperCase() + embed.type.slice(1)}
+                      ↗ Open on {embedLabels[embed.type]}
                     </a>
                   )}
 

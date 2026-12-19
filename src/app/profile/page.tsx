@@ -3,6 +3,7 @@
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import AvatarImage from '@/components/AvatarImage';
 import PushNotificationToggle from '@/components/PushNotificationToggle';
 import NotificationPreferences from '@/components/NotificationPreferences';
 
@@ -18,6 +19,14 @@ export default function ProfilePage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [avatar, setAvatar] = useState('');
+  const [bio, setBio] = useState<string>();
+  const [avatarData, setAvatarData] = useState('');
+  useEffect(() => {
+    if (status === 'authenticated') fetch('/api/user').then(r => {
+      if (!r.ok) throw new Error();
+      return r.json();
+    }).then(profile => setBio(profile.bio ?? '')).catch(() => setProfileMsg({ type: 'err', text: 'Could not load bio. Refresh to retry.' }));
+  }, [status]);
   const [profileMsg, setProfileMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
 
@@ -42,26 +51,60 @@ export default function ProfilePage() {
       setEmail(user.email ?? '');
       setAvatar(user.image ?? '');
     }
-  }, [user]);
+  }, [user?.name, user?.email, user?.image]);
 
   if (status === 'loading') {
     return <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}><p style={{ color: 'var(--color-text-muted)' }}>Loading...</p></div>;
+  }
+
+  async function selectPhoto(file: File) {
+    setProfileMsg(null);
+    if (file.size > 5 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(file.type)) {
+      return setProfileMsg({ type: 'err', text: 'Choose a JPG, PNG or WebP under 5 MB.' });
+    }
+    setProfileLoading(true);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const side = Math.min(bitmap.width, bitmap.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 256;
+      canvas.getContext('2d')!.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+      bitmap.close();
+      setAvatarData(canvas.toDataURL('image/jpeg', 0.87));
+      setAvatar('');
+    } catch { setProfileMsg({ type: 'err', text: 'Could not read this image.' }); }
+    finally { setProfileLoading(false); }
   }
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     setProfileLoading(true);
     setProfileMsg(null);
-    const res = await fetch('/api/user', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, avatar }),
-    });
-    const data = await res.json();
-    setProfileLoading(false);
-    if (!res.ok) return setProfileMsg({ type: 'err', text: data.error ?? 'Something went wrong' });
-    await update({ name: data.name, email: data.email, image: data.avatar });
-    setProfileMsg({ type: 'ok', text: 'Profile updated!' });
+    try {
+      const value = avatar.trim();
+      if (value && value !== user?.image) {
+        try {
+          const parsed = new URL(value);
+          if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error();
+          const photo = new Image();
+          photo.referrerPolicy = 'no-referrer';
+          photo.src = value;
+          await Promise.race([photo.decode(), new Promise((_, reject) => setTimeout(reject, 8000))]);
+        } catch {
+          return setProfileMsg({ type: 'err', text: 'Use a working HTTPS image link or upload a picture.' });
+        }
+      }
+      const res = await fetch('/api/user', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, avatar: value, avatarData, bio }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setProfileMsg({ type: 'err', text: data.error ?? 'Could not save profile.' });
+      await update({ name: data.name, email: data.email, image: data.avatar });
+      setAvatarData('');
+      setProfileMsg({ type: 'ok', text: 'Profile updated!' });
+    } catch { setProfileMsg({ type: 'err', text: 'Could not save profile. Try again.' }); }
+    finally { setProfileLoading(false); }
   }
 
   async function savePassword(e: React.FormEvent) {
@@ -109,18 +152,8 @@ export default function ProfilePage() {
   return (
     <div className="page-wrap profile-page">
       <div className="profile-heading">
-        {avatar ? (
-          <img src={avatar} alt={name} width={64} height={64} style={{ borderRadius: '50%', objectFit: 'cover' }} />
-        ) : (
-          <span style={{
-            width: 64, height: 64, borderRadius: '50%',
-            background: 'var(--color-primary)',
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '1.5rem', fontWeight: 700, color: '#fff', flexShrink: 0,
-          }}>
-            {(name || 'U')[0].toUpperCase()}
-          </span>
-        )}
+        {avatarData ? <img src={avatarData} width={64} height={64} alt="New avatar" style={{ borderRadius: '50%' }}/> :
+          <AvatarImage src={avatar === user?.image ? avatar : null} name={name} size={64}/>}
         <div>
           <h1>{name || 'Your Profile'}</h1>
           <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>{email}</p>
@@ -147,8 +180,16 @@ export default function ProfilePage() {
             <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="your@email.com" required />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '0.875rem', color: 'var(--color-text-muted)', marginBottom: '0.4rem' }}>Avatar URL <span style={{ opacity: 0.5 }}>(optional)</span></label>
-            <input value={avatar} onChange={e => setAvatar(e.target.value)} placeholder="https://..." />
+            <label htmlFor="picture">Profile picture</label>
+            <input id="picture" type="file" accept="image/jpeg,image/png,image/webp" disabled={profileLoading}
+              onChange={e => { const file = e.target.files?.[0]; if (file) selectPhoto(file); e.target.value = ''; }}/>
+            <label htmlFor="avatar-url">Or use an HTTPS image link</label>
+            <input id="avatar-url" value={avatar.startsWith('/api/user/avatar?') ? '' : avatar} onChange={e => { setAvatarData(''); setAvatar(e.target.value); }} placeholder="https://…"/>
+            {(avatar || avatarData) && <button type="button" className="btn btn-ghost" onClick={() => { setAvatarData(''); setAvatar(''); }}>Remove picture</button>}
+          </div>
+          <div>
+            <label htmlFor="bio">Bio · visible to group members</label>
+            <textarea id="bio" rows={3} maxLength={240} disabled={bio === undefined} value={bio ?? ''} onChange={e => setBio(e.target.value)}/>
           </div>
           {profileMsg && <div style={msgStyle(profileMsg.type)}>{profileMsg.text}</div>}
           <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.25rem' }}>

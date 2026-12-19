@@ -7,9 +7,10 @@ import Link from 'next/link';
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get('callbackUrl') ?? '/groups';
+  const target = searchParams.get('callbackUrl');
+  const callbackUrl = target?.startsWith('/') && !target.startsWith('//') && !target.includes('\\') ? target : '/groups';
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(searchParams.get('mode') === 'register' ? 'register' : 'login');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -18,27 +19,34 @@ function LoginForm() {
     e.preventDefault();
     setError('');
     setLoading(true);
-    if (mode === 'register') {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: form.name, email: form.email, password: form.password }),
+    let created = false;
+    try {
+      if (mode === 'register') {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: form.name, email: form.email, password: form.password }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setError(data.error ?? 'Registration could not be confirmed. Try signing in before registering again.');
+          return;
+        }
+        created = true;
+        setMode('login');
+      }
+      const result = await signIn('credentials', {
+        email: form.email, password: form.password, redirect: false,
       });
-      if (!res.ok) {
-        const d = await res.json();
-        setError(d.error ?? 'Registration failed');
-        setLoading(false);
+      if (!result?.ok || result.error) {
+        setError(created ? 'Account created. Please sign in to continue.' : 'Sign-in failed. Check your details and try again.');
         return;
       }
+      router.push(callbackUrl);
+    } catch {
+      setError(created ? 'Account created. Please sign in to continue.' : 'Could not reach Dropzone. Please try again.');
+    } finally {
+      setLoading(false);
     }
-    const result = await signIn('credentials', {
-      email: form.email,
-      password: form.password,
-      redirect: false,
-    });
-    setLoading(false);
-    if (result?.error) { setError('Invalid email or password'); return; }
-    router.push(callbackUrl);
   }
 
   return (

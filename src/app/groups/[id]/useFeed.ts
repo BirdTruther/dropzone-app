@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { readGroupData } from '@/lib/groupChanges';
 import type { Comment } from '@/components/CommentThread';
 
 export interface Author { id: string; name: string; avatar?: string }
 export interface Reaction { id: string; emoji: string; userId: string; userName?: string }
 export interface Post {
-  id: string; url: string; title?: string; description?: string; image?: string;
+  saved?: boolean; id: string; url: string; title?: string; description?: string; image?: string;
   siteName?: string; note?: string; uploadUrl?: string; uploadType?: string;
   uploadStatus?: string | null;
   createdAt: string; author: Author; reactions: Reaction[];
@@ -20,7 +21,6 @@ export function useFeed(groupId: string, userId?: string) {
   const [filter, setFilter] = useState<Filter>('All drops');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [saved, setSaved] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const [ready, setReady] = useState(false);
   const [cursor, setCursor] = useState<Cursor | null>(null);
@@ -28,22 +28,23 @@ export function useFeed(groupId: string, userId?: string) {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController>();
   const loaded = useRef(0);
-  const key = 'dropzone:saved:' + userId + ':' + groupId;
+  const saveUrl = '/api/groups/' + groupId + '/saved';
+  const saving = useRef(new Set<string>());
 
-  useEffect(() => {
-    if (!userId) return;
+  async function toggleSave(id: string) {
+    if (saving.current.has(id)) return;
+    saving.current.add(id);
+    const saved = !posts.find(p => p.id === id)?.saved;
     try {
-      const ids = JSON.parse(localStorage.getItem(key) ?? '[]');
-      setSaved(Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []);
-    } catch { setSaved([]); }
-  }, [key, userId]);
-
-  function toggleSave(id: string) {
-    const next = saved.includes(id) ? saved.filter(v => v !== id) : [id, ...saved];
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-      setSaved(next);
-    } catch { alert('This browser could not save that drop. Check your site storage settings.'); }
+      const response = await fetch(saveUrl, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [id], saved }),
+      });
+      if (!response.ok) throw new Error();
+      setPosts(prev => prev.map(p => p.id === id ? { ...p, saved } : p));
+      if (filter === 'Saved') await read();
+    } catch { alert('Could not update bookmarks. Try again.'); }
+    finally { saving.current.delete(id); }
   }
 
   useEffect(() => {
@@ -51,7 +52,6 @@ export function useFeed(groupId: string, userId?: string) {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const savedIds = filter === 'Saved' ? saved.join(',') : '';
   const read = useCallback(async (after?: Cursor) => {
     if (!userId) return;
     if (after && request.current) return;
@@ -61,9 +61,8 @@ export function useFeed(groupId: string, userId?: string) {
     setLoadingMore(!!after);
     const params = new URLSearchParams({ filter, q: query, limit: String(after ? 25 : Math.max(25, loaded.current)) });
     if (after) Object.entries(after).forEach(([k, v]) => params.set(k, v));
-    if (savedIds) params.set('saved', savedIds);
     try {
-      const response = await fetch('/api/groups/' + groupId + '/posts?' + params, { signal: controller.signal });
+      const response = await readGroupData('/api/groups/' + groupId + '/posts?' + params, { signal: controller.signal });
       if (!response.ok) throw new Error();
       const page: { posts: Post[]; nextCursor: Cursor | null } = await response.json();
       if (controller.signal.aborted) return;
@@ -80,7 +79,7 @@ export function useFeed(groupId: string, userId?: string) {
         setLoadingMore(false);
       }
     }
-  }, [groupId, userId, filter, query, savedIds]);
+  }, [groupId, userId, filter, query]);
 
   const loadPosts = useCallback(() => read(), [read]);
   useEffect(() => {
@@ -113,6 +112,33 @@ export function useFeed(groupId: string, userId?: string) {
     return () => observer.disconnect();
   }, [cursor, read, error, loadingMore]);
 
+  // Migrate only this account's local bookmarks. Leave the key intact on
+  // failure so a later visit can retry. Server inserts are idempotent.
+  useEffect(() => {
+    if (!userId) return;
+    const key = 'dropzone:saved:' + userId + ':' + groupId;
+    const controller = new AbortController();
+    async function migrate() {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const ids: unknown = JSON.parse(raw);
+      if (!Array.isArray(ids)) return;
+      for (let i = 0; i < ids.length; i += 200) {
+        const response = await fetch(saveUrl, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: ids.slice(i, i + 200), saved: true }),
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+      }
+      if (controller.signal.aborted) return;
+      localStorage.removeItem(key);
+      loadPosts();
+    }
+    migrate().catch(() => {});
+    return () => controller.abort();
+  }, [userId, groupId, saveUrl, loadPosts]);
+
   function published(post: Post) {
     setFilter('All drops');
     setSearch('');
@@ -124,5 +150,5 @@ export function useFeed(groupId: string, userId?: string) {
 
   return { posts, setPosts, loadPosts, published, ready, error, loadMoreRef, loadingMore,
     hasMorePosts: !!cursor, loadMorePosts: () => cursor && read(cursor),
-    filter, setFilter, search, setSearch, saved, toggleSave };
+    filter, setFilter, search, setSearch, toggleSave };
 }

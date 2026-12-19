@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useParams } from 'next/navigation';
+import { groupsChanged, readGroupData } from '@/lib/groupChanges';
 import Link from 'next/link';
 
 interface InviteInfo {
@@ -23,7 +24,7 @@ export default function JoinPage() {
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/groups/invite/${encodeURIComponent(code)}`)
+    readGroupData(`/api/groups/invite/${encodeURIComponent(code)}`)
       .then(r => (r.ok ? r.json() : Promise.reject(new Error('bad'))))
       .then(setInfo)
       .catch(() => setError('This invite link isn’t valid or has expired.'));
@@ -36,9 +37,15 @@ export default function JoinPage() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ inviteCode: code }),
-    });
+    }).catch(() => null);
+    if (!res) {
+      setJoining(false);
+      setError('Could not reach Dropzone. Refresh to try again.');
+      return;
+    }
     if (res.ok) {
       const g = await res.json();
+      groupsChanged();
       router.push(`/groups/${g.id}`);
       return;
     }
@@ -63,7 +70,7 @@ export default function JoinPage() {
         </div>
       );
     }
-    if (!info) {
+    if (!info || status === 'loading') {
       return <p style={{ color: 'var(--color-text-muted)', textAlign: 'center' }}>Loading invite…</p>;
     }
     if (joining) {
@@ -79,13 +86,10 @@ export default function JoinPage() {
           {info.memberCount} {info.memberCount === 1 ? 'member' : 'members'}
         </p>
         {status === 'unauthenticated' ? (
-          <button
-            className="btn btn-primary"
-            onClick={() => router.push(`/login?callbackUrl=${encodeURIComponent(`/join/${code}`)}`)}
-            style={{ fontSize: '0.95rem' }}
-          >
-            Log in to join
-          </button>
+          <div className="button-row">
+            <Link className="btn btn-primary" href={'/login?mode=register&callbackUrl=' + encodeURIComponent('/join/' + code)}>Sign up to join</Link>
+            <Link className="btn btn-ghost" href={'/login?callbackUrl=' + encodeURIComponent('/join/' + code)}>Sign in to join</Link>
+          </div>
         ) : (
           <button className="btn btn-primary" onClick={join} style={{ fontSize: '0.95rem' }}>
             Join {info.name}

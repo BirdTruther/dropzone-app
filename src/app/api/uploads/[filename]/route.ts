@@ -30,7 +30,7 @@ async function resolveUpload(
 
   // Strip everything except alphanumeric, dot, underscore, hyphen
   const filename = params.filename.replace(/[^a-zA-Z0-9._-]/g, '');
-  if (!filename) return new Response('Not found', { status: 404 });
+  if (!filename || filename.startsWith('.')) return new Response('Not found', { status: 404 });
 
   const uploadsDir = join(process.cwd(), 'public', 'uploads');
   const filePath = join(uploadsDir, filename);
@@ -87,9 +87,9 @@ export async function GET(
     if (!match) return new Response('Invalid range', { status: 416 });
 
     const start = parseInt(match[1], 10);
-    const end = match[2] ? parseInt(match[2], 10) : Math.min(start + 1024 * 1024 - 1, size - 1);
+    const end = Math.min(match[2] ? parseInt(match[2], 10) : start + 1024 * 1024 - 1, size - 1);
 
-    if (start >= size || end >= size) {
+    if (start >= size || end < start) {
       return new Response('Range Not Satisfiable', {
         status: 416,
         headers: { 'Content-Range': `bytes */${size}` },

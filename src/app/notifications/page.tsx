@@ -1,4 +1,5 @@
 'use client';
+import AvatarImage from '@/components/AvatarImage';
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -90,7 +91,7 @@ export default function NotificationsPage() {
               if (!n.read) await markRead(n.id);
               if (n.link) router.push(n.link);
             }}>
-            {n.actorAvatar ? <img src={n.actorAvatar} alt="" width={38} height={38}/> : <span className="activity-icon"><Icon size={18}/></span>}
+            {n.actorAvatar ? <AvatarImage src={n.actorAvatar} name={n.actorName || "Member"} size={38}/> : <span className="activity-icon"><Icon size={18}/></span>}
             <span>{n.message}<time dateTime={n.createdAt}>{timeAgo(n.createdAt)}</time></span>
             {!n.read && <i aria-label="Unread"/>}
           </button>

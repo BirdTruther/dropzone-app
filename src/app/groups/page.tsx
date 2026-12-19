@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { ChevronRight, Globe, Plus, Users, Link2, X } from 'lucide-react';
+import { groupsChanged, readGroupData, useGroupRevision } from '@/lib/groupChanges';
 import Link from 'next/link';
 
 interface Group { id: string; name: string; description?: string; emoji: string; inviteCode: string; role: string; _count: { members: number; posts: number }; }
@@ -23,6 +24,7 @@ function GroupSummary({ group }: { group: PublicGroup }) {
 export default function GroupsPage() {
   const { status } = useSession();
   const router = useRouter();
+  const revision = useGroupRevision();
   const [groupsReady, setGroupsReady] = useState(false);
   const [groupsError, setGroupsError] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -36,51 +38,51 @@ export default function GroupsPage() {
   useEffect(() => { if (status === 'unauthenticated') router.push('/login'); }, [status, router]);
   useEffect(() => {
     if (status !== 'authenticated') return;
-    fetch('/api/groups').then(r => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    readGroupData('/api/groups/public', options).then(r => r.ok ? r.json() : []).then(setPublicGroups).catch(() => {});
+    readGroupData('/api/groups', options).then(r => {
       if (!r.ok) throw new Error();
       return r.json();
     }).then(data => {
+      setGroupsError(false);
       setGroups(data);
       setGroupsReady(true);
-    }).catch(() => setGroupsError(true));
-  }, [status]);
-  useEffect(() => { if (status === 'authenticated') fetch('/api/groups/public').then(r => r.json()).then(setPublicGroups); }, [status]);
+    }).catch(() => { if (!controller.signal.aborted) setGroupsError(true); });
+    return () => controller.abort();
+  }, [status, revision]);
 
   function openModal() { setModalTab('choose'); setShowGroupModal(true); }
   function closeModal() { setShowGroupModal(false); setForm({ name: '', description: '', emoji: '🔗' }); setInviteCode(''); }
 
-  async function createGroup(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitGroup(path: string, body: object) {
     setLoading(true);
-    const res = await fetch('/api/groups', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
-    const g = await res.json();
-    if (!res.ok) { setLoading(false); alert(g.error || 'Could not create group'); return; }
-    setGroups(prev => [{ ...g, role: 'owner', _count: { members: 1, posts: 0 } }, ...prev]);
-    closeModal();
-    router.push('/groups/' + g.id);
-    setLoading(false);
+    try {
+      const response = await fetch(path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const group = await response.json();
+      if (!response.ok) return alert(group.error || 'Could not open this group.');
+      closeModal();
+      groupsChanged();
+      router.push('/groups/' + group.id);
+    } catch {
+      alert('Could not confirm the change. Check your groups before trying again.');
+    } finally {
+      setLoading(false);
+    }
   }
 
-  async function joinGroup(e: React.FormEvent) {
+  function createGroup(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    const res = await fetch('/api/groups/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inviteCode }) });
-    if (res.ok) {
-      const g = await res.json();
-      router.push(`/groups/${g.id}`);
-    } else {
-      alert((await res.json()).error || 'Could not join group');
-    }
-    setLoading(false);
+    return submitGroup('/api/groups', form);
   }
-
-  async function joinPublic(g: PublicGroup) {
-    setLoading(true);
-    const res = await fetch('/api/groups/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ publicGroupId: g.id }) });
-    if (res.ok) {
-      router.push(`/groups/${g.id}`);
-    }
-    setLoading(false);
+  function joinGroup(e: React.FormEvent) {
+    e.preventDefault();
+    return submitGroup('/api/groups/join', { inviteCode });
+  }
+  function joinPublic(group: PublicGroup) {
+    return submitGroup('/api/groups/join', { publicGroupId: group.id });
   }
 
   if (status === 'loading') return <div style={{ padding: '2rem', color: 'var(--color-text-muted)' }}>Loading...</div>;
