@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -12,15 +12,10 @@ import Lightbox from '@/components/Lightbox';
 import { getEmbed } from '@/lib/embed';
 import { timeAgo, isoDate, fullDate } from '@/lib/timeAgo';
 
-interface Author { id: string; name: string; avatar?: string; }
-interface Reaction { id: string; emoji: string; userId: string; userName?: string; }
-interface Post {
-  id: string; url: string; title?: string; description?: string; image?: string;
-  siteName?: string; note?: string; uploadUrl?: string; uploadType?: string;
-  uploadStatus?: string | null;
-  expiresAt?: string; createdAt: string; author: Author; reactions: Reaction[];
-  _count?: { comments: number };
-}
+import { useFeed, filters, type Author, type Reaction } from './useFeed';
+import { Bookmark, Check, Copy, Globe, Link2, Lock, Paperclip, Search, Send, Settings, SmilePlus, Trash2, Users, X } from 'lucide-react';
+import './feed.css';
+
 interface GroupData { id: string; name: string; emoji: string; inviteCode: string; joinCode?: string; description?: string; role?: string; openInvite?: boolean; isPublic?: boolean; }
 interface Member { id: string; name: string; avatar?: string; email: string; role: string; joinedAt: string; }
 
@@ -59,7 +54,7 @@ function AuthorAvatar({ author }: { author: Author }) {
 
 const ROLE_BADGE: Record<string, React.CSSProperties> = {
   owner: { background: 'rgba(234,179,8,0.15)', color: '#ca8a04', border: '1px solid rgba(234,179,8,0.3)' },
-  admin: { background: 'rgba(91,106,247,0.15)', color: 'var(--color-accent, #5b6af7)', border: '1px solid rgba(91,106,247,0.3)' },
+  admin: { background: 'rgba(65,224,213,0.12)', color: 'var(--color-accent, #5b6af7)', border: '1px solid rgba(91,106,247,0.3)' },
   member: { background: 'var(--color-surface-2)', color: 'var(--color-text-muted)', border: '1px solid var(--color-border)' },
 };
 
@@ -97,31 +92,27 @@ function ReactionBreakdown({ reactions, onClose }: { reactions: Reaction[]; onCl
   );
 }
 
-// Feed page size (v0.99.4): the first page loads 25 posts; older pages of
-// 25 are appended as you scroll, instead of loading the whole group.
-const POSTS_PAGE_SIZE = 25;
-
 export default function GroupPage() {
+  const groupId = useParams().id as string;
+  return <GroupFeed key={groupId} groupId={groupId} />;
+}
+
+function GroupFeed({ groupId }: { groupId: string }) {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const params = useParams();
-  const groupId = params.id as string;
   const sessionUser = (session?.user as any);
   const userId = sessionUser?.id;
   const userName: string = sessionUser?.name ?? 'You';
   const userAvatar: string | undefined = sessionUser?.image ?? undefined;
 
   const [group, setGroup] = useState<GroupData | null>(null);
-  const [posts, setPosts] = useState<Post[]>([]);
-  // Feed pagination (v0.99.4): the feed used to fetch every post in the
-  // group on every load and every 15s refresh. Now it loads one page at a
-  // time (25 posts) and appends older pages as you scroll.
-  const [hasMorePosts, setHasMorePosts] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const nextCursorRef = useRef<{ before: string; beforeId: string } | null>(null);
-  const loadedCountRef = useRef(0);
-  const postsRef = useRef<Post[]>([]);
-  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const [groups, setGroups] = useState<GroupData[]>([]);
+  const [showSearch, setShowSearch] = useState(false);
+  const [picker, setPicker] = useState<string | null>(null);
+  const [postError, setPostError] = useState('');
+  const [groupError, setGroupError] = useState(false);
+  const { posts, setPosts, loadPosts, published, ready, error, loadMoreRef, loadingMore,
+    hasMorePosts, loadMorePosts, filter, setFilter, search, setSearch, saved, toggleSave } = useFeed(groupId, group ? userId : undefined);
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
   const [posting, setPosting] = useState(false);
@@ -160,89 +151,27 @@ export default function GroupPage() {
   const [addingMember, setAddingMember] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
 
-  // Keep a ref mirror of posts so loadMore / refresh can compute from the
-  // latest list without stale closures.
-  useEffect(() => { postsRef.current = posts; }, [posts]);
-
-  // Refresh only what is currently loaded (first page on first load), never
-  // the whole group history. The API returns { posts, hasMore, nextCursor };
-  // a bare array is still accepted for backwards compatibility.
-  const loadPosts = useCallback(async () => {
-    const limit = Math.max(POSTS_PAGE_SIZE, loadedCountRef.current);
-    const res = await fetch(`/api/groups/${groupId}/posts?limit=${limit}`);
-    if (!res.ok) return;
-    const data = await res.json();
-    const page: Post[] = Array.isArray(data) ? data : data.posts ?? [];
-    setPosts(page);
-    loadedCountRef.current = page.length;
-    nextCursorRef.current = Array.isArray(data) ? null : data.nextCursor ?? null;
-    setHasMorePosts(Array.isArray(data) ? false : data.hasMore ?? false);
-  }, [groupId]);
-
-  // Append the next page of older posts (cursor-based, so a new post
-  // arriving at the top never shifts the page boundary and skips a post).
-  const loadMorePosts = useCallback(async () => {
-    if (loadingMore || !hasMorePosts) return;
-    const cursor = nextCursorRef.current;
-    if (!cursor) return;
-    setLoadingMore(true);
-    try {
-      const res = await fetch(`/api/groups/${groupId}/posts?limit=${POSTS_PAGE_SIZE}&before=${encodeURIComponent(cursor.before)}&beforeId=${encodeURIComponent(cursor.beforeId)}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      const page: Post[] = Array.isArray(data) ? data : data.posts ?? [];
-      const seen = new Set(postsRef.current.map(p => p.id));
-      const fresh = page.filter(p => !seen.has(p.id));
-      loadedCountRef.current = postsRef.current.length + fresh.length;
-      setPosts(prev => [...prev, ...fresh]);
-      nextCursorRef.current = Array.isArray(data) ? null : data.nextCursor ?? null;
-      setHasMorePosts(Array.isArray(data) ? false : data.hasMore ?? false);
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [groupId, loadingMore, hasMorePosts]);
-
-  useEffect(() => { if (status === 'unauthenticated') router.push('/login'); }, [status, router]);
-
   useEffect(() => {
+    if (status === 'unauthenticated') router.push('/login');
     if (status !== 'authenticated') return;
-    fetch('/api/groups').then(r => r.json()).then((gs: GroupData[]) => {
-      const g = gs.find((x: GroupData) => x.id === groupId);
-      if (g) setGroup(g); else router.push('/groups');
-    });
-    loadPosts();
-  }, [status, groupId, loadPosts, router]);
-
-  // 15s refresh, paused while the tab is hidden (v0.99.4). Refreshes once
-  // as soon as the tab is visible again.
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    const interval = setInterval(() => { if (!document.hidden) loadPosts(); }, 15000);
-    const onVisible = () => { if (!document.hidden) loadPosts(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [status, loadPosts]);
-
-  // Infinite scroll: load the next page when the "Load more" sentinel comes
-  // near the viewport. The button below is the fallback if the observer
-  // never fires.
-  useEffect(() => {
-    const el = loadMoreRef.current;
-    if (!el || !hasMorePosts) return;
-    const obs = new IntersectionObserver(
-      ([entry]) => { if (entry.isIntersecting) loadMorePosts(); },
-      { rootMargin: '600px' }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [hasMorePosts, loadMorePosts]);
+    const controller = new AbortController();
+    fetch('/api/groups', { signal: controller.signal })
+      .then(r => {
+        if (!r.ok) throw new Error();
+        return r.json();
+      }).then((gs: GroupData[]) => {
+        const current = gs.find(g => g.id === groupId);
+        if (!current) return router.push('/groups');
+        setGroups(gs);
+        setGroup(current);
+      }).catch(() => { if (!controller.signal.aborted) setGroupError(true); });
+    return () => controller.abort();
+  }, [status, groupId, router]);
 
   // ── Clipboard paste handler ──────────────────────────────────────────────
   useEffect(() => {
     function handlePaste(e: ClipboardEvent) {
+      if (uploading || posting) return;
       const items = e.clipboardData?.items;
       if (!items) return;
 
@@ -266,7 +195,7 @@ export default function GroupPage() {
 
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, []);
+  }, [uploading, posting]);
   // ────────────────────────────────────────────────────────────────────────
 
   // ── Drag & drop handler ─────────────────────────────────────────────────
@@ -293,6 +222,7 @@ export default function GroupPage() {
     dragDepthRef.current = 0;
     setDragOver(false);
 
+    if (uploading || posting) return;
     const files = Array.from(e.dataTransfer.files ?? []);
     const file = files.find(f => ALLOWED_UPLOAD_TYPES.has(f.type));
     if (file) {
@@ -396,40 +326,46 @@ export default function GroupPage() {
 
   async function submitPost(e: React.FormEvent) {
     e.preventDefault();
-    if (!url.trim()) return;
+    if (!url.trim() || posting || uploading) return;
     setPosting(true);
-    const trimmedUrl = url.trim();
-    const res = await fetch(`/api/groups/${groupId}/posts`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: trimmedUrl, note: note.trim() || undefined }),
-    });
-    if (res.ok) {
-      const post = await res.json();
-      setPosts(prev => [post, ...prev]);
-      loadedCountRef.current += 1;
-      setUrl('');
-      setNote('');
+    setPostError('');
+    try {
+      const trimmedUrl = url.trim();
+      const res = await fetch(`/api/groups/${groupId}/posts`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: trimmedUrl, note: note.trim() || undefined }),
+      });
+      if (res.ok) {
+        const post = await res.json();
+        published(post);
+        setUrl('');
+        setNote('');
 
-      // If it's a Facebook, POV or TikTok video, kick off the background download
-      // immediately so the video is cached and ready by the time anyone
-      // tries to watch it. For POV this timing matters: the original
-      // link expires after ~8 hours, so archiving must start on post,
-      // not when someone first opens the share link.
-      const embed = getEmbed(trimmedUrl);
-      if (embed.type === 'facebook-video' || embed.type === 'pov-video' || embed.type === 'tiktok-video') {
-        const apiPath = embed.type === 'pov-video' ? '/api/fetch-pov' : embed.type === 'tiktok-video' ? '/api/fetch-tiktok' : '/api/fetch-facebook';
-        fetch(apiPath, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: trimmedUrl }),
-        }).catch(() => { /* background — errors are handled by the embed component */ });
-      }
+        // If it's a Facebook, POV or TikTok video, kick off the background download
+        // immediately so the video is cached and ready by the time anyone
+        // tries to watch it. For POV this timing matters: the original
+        // link expires after ~8 hours, so archiving must start on post,
+        // not when someone first opens the share link.
+        const embed = getEmbed(trimmedUrl);
+        if (embed.type === 'facebook-video' || embed.type === 'pov-video' || embed.type === 'tiktok-video') {
+          const apiPath = embed.type === 'pov-video' ? '/api/fetch-pov' : embed.type === 'tiktok-video' ? '/api/fetch-tiktok' : '/api/fetch-facebook';
+          fetch(apiPath, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: trimmedUrl }),
+          }).catch(() => { /* background — errors are handled by the embed component */ });
+        }
+      } else setPostError('Could not share that link. Check the address and try again.');
+    } catch {
+      setPostError('Connection lost. Your draft is still here.');
+    } finally {
+      setPosting(false);
     }
-    setPosting(false);
   }
 
   function submitUpload() {
-    if (!uploadFile) return;
+    if (!uploadFile || uploading || posting) return;
+    setPostError('');
     setUploading(true);
     setUploadProgress(0);
 
@@ -452,9 +388,9 @@ export default function GroupPage() {
       if (xhr.status === 201) {
         try {
           const post = JSON.parse(xhr.responseText);
-          setPosts(prev => [post, ...prev]);
-          loadedCountRef.current += 1;
+          published(post);
           setUploadFile(null);
+          setUrl('');
           setNote('');
         } catch {
           alert('Upload succeeded but response was unreadable.');
@@ -484,7 +420,6 @@ export default function GroupPage() {
     const res = await fetch(`/api/posts/${postId}`, { method: 'DELETE' });
     if (res.ok) {
       setPosts(prev => prev.filter(p => p.id !== postId));
-      loadedCountRef.current = Math.max(0, loadedCountRef.current - 1);
     }
     else { const d = await res.json(); alert(d.error ?? 'Could not delete post'); }
     setDeletingId(null);
@@ -510,7 +445,13 @@ export default function GroupPage() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ emoji }),
     });
-    if (res.ok) loadPosts();
+    if (!res.ok) return;
+    const change = await res.json();
+    setPosts(previous => previous.map(post => {
+      if (post.id !== postId) return post;
+      const other = post.reactions.filter(r => r.userId !== userId || r.emoji !== emoji);
+      return { ...post, reactions: change.removed ? other : [...other, change] };
+    }));
   }
 
   function copyInvite() {
@@ -529,6 +470,7 @@ export default function GroupPage() {
     }
   }
 
+  if (groupError) return <button className="btn btn-ghost" onClick={() => location.reload()}>Could not load groups. Retry</button>;
   if (status === 'loading' || !group) return <div style={{ padding: '2rem', color: 'var(--color-text-muted)' }}>Loading...</div>;
 
   const isOwner = group.role === 'owner';
@@ -537,7 +479,7 @@ export default function GroupPage() {
 
   return (
     <PullToRefresh onRefresh={loadPosts}>
-    <div style={{ maxWidth: 700, margin: '0 auto', padding: '1rem' }}
+    <div className="drop-feed"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -711,99 +653,78 @@ export default function GroupPage() {
         </div>
       )}
 
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.25rem', paddingBottom: '1rem', borderBottom: '1px solid var(--color-border)' }}>
-        <Link href="/groups" style={{ color: 'var(--color-text-muted)', fontSize: '0.9rem' }}>← Back</Link>
-        <span style={{ fontSize: '1.5rem' }}>{group.emoji}</span>
-        <div style={{ flex: 1 }}>
-          <h2 style={{ fontWeight: 700, fontSize: '1.1rem' }}>{group.name}</h2>
-          {group.description && <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>{group.description}</p>}
+      <aside className="group-rail">
+        <div className="rail-label">Your groups</div>
+        {groups.map(g => (
+          <Link key={g.id} href={'/groups/' + g.id} aria-current={groupId === g.id ? 'page' : undefined}>
+            <span>{g.id === groupId ? group.emoji : g.emoji}</span>
+            <span>{g.id === groupId ? group.name : g.name}</span>
+          </Link>
+        ))}
+        <Link className="rail-profile" href="/profile"><AuthorAvatar author={{ id: userId, name: userName, avatar: userAvatar }}/>{userName}<Settings size={17}/></Link>
+      </aside>
+
+      <div className="feed-heading">
+        <div className="feed-title">
+          {group.isPublic ? <Globe size={18} aria-label="Public"/> : <Lock size={17} aria-label="Private"/>}
+          <h1>{group.name}</h1>
+          <button title="Search drops" aria-expanded={showSearch} onClick={() => { setShowSearch(!showSearch); setSearch(''); }}>
+            {showSearch ? <X/> : <Search/>}
+          </button>
+          <button title="Members" onClick={openMembers}><Users/></button>
+          {canEdit && <button title="Edit group" onClick={openEdit}><Settings/></button>}
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          {canEdit && <button className="btn btn-ghost" onClick={openEdit} style={{ fontSize: '0.8rem' }}>⚙️ Edit</button>}
-          <button className="btn btn-ghost" onClick={openMembers} style={{ fontSize: '0.8rem' }}>👥 Members</button>
-          {canInvite && (
-            <>
-              <button className="btn btn-ghost" onClick={copyInvite} style={{ fontSize: '0.8rem' }}>{copied ? '✅ Link!' : '🔗 Invite'}</button>
-              <button className="btn btn-ghost" onClick={copyCode} title="Copy short invite code"
-                style={{ fontSize: '0.8rem', fontFamily: 'monospace' }}>
-                {copiedCode ? '✅ Code!' : (group.joinCode ?? '🔑 Code')}
-              </button>
-            </>
-          )}
-        </div>
+        {group.description && <p>{group.description}</p>}
+        {canInvite && <div className="invite-actions">
+          <button onClick={copyInvite}><Link2 size={15}/>{copied ? 'Copied!' : 'Copy invite'}</button>
+          {group.joinCode && <button onClick={copyCode} title="Copy short invite code"><Copy size={13}/>{copiedCode ? 'Copied!' : group.joinCode}</button>}
+        </div>}
+        {showSearch && <input autoFocus type="search" placeholder="Search notes, titles, links or people" aria-label="Search drops" value={search} onChange={e => setSearch(e.target.value)}/>}
+        <nav className="feed-filters" aria-label="Filter drops">
+          {filters.map(f => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f}</button>)}
+        </nav>
       </div>
+      {filter === 'Saved' && <p className="feed-status">Saved in this browser for this group.</p>}
+      {error && <button className="btn btn-ghost" onClick={loadPosts}>Couldn’t load drops. Retry</button>}
 
-      {/* Composer */}
-      <div className="card" style={{ marginBottom: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-        {uploadFile ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.5rem 0.75rem', background: 'var(--color-surface-2)', borderRadius: 'var(--radius-sm)', fontSize: '0.875rem' }}>
-            <span>{uploadFile.type.startsWith('video') ? '🎬' : uploadFile.type === 'image/gif' ? '🎞️' : '🖼️'}</span>
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{uploadFile.name}</span>
-            <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>{(uploadFile.size / 1024 / 1024).toFixed(1)}MB</span>
-            <button onClick={() => setUploadFile(null)} disabled={uploading} style={{ color: 'var(--color-text-muted)', fontSize: '1rem' }}>✕</button>
-          </div>
-        ) : (
-          <form onSubmit={submitPost} style={{ display: 'contents' }}>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <input type="url" placeholder="Paste a link..." value={url} onChange={e => setUrl(e.target.value)} required style={{ fontSize: '0.95rem', flex: 1 }} />
-              <button type="button" onClick={() => fileInputRef.current?.click()}
-                title="Upload a video or image (or Ctrl+V to paste)"
-                style={{ padding: '0 0.75rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', background: 'var(--color-surface-2)', fontSize: '1.1rem', cursor: 'pointer', flexShrink: 0 }}>
-                📎
-              </button>
-            </div>
-          </form>
-        )}
-        <input placeholder="Add a note (optional)" value={note} onChange={e => setNote(e.target.value)} disabled={uploading} />
-
-        {/* Paste hint — shown only when composer is idle */}
-        {!uploadFile && !uploading && (
-          <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', margin: 0 }}>
-            💡 Tip: drag &amp; drop a file anywhere on the page, or press <kbd style={{ fontFamily: 'monospace', background: 'var(--color-surface-2)', border: '1px solid var(--color-border)', borderRadius: 3, padding: '0 3px', fontSize: '0.7rem' }}>Ctrl+V</kbd> to paste an image or video.
-          </p>
-        )}
-
-        {uploading && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-            <div style={{ width: '100%', height: 6, borderRadius: 999, background: 'var(--color-surface-2)', overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${uploadProgress}%`, borderRadius: 999, background: 'var(--color-primary)', transition: 'width 0.15s ease' }} />
-            </div>
-            <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', textAlign: 'right' }}>
-              {uploadProgress < 100 ? `Uploading… ${uploadProgress}%` : 'Processing…'}
-            </span>
-          </div>
-        )}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          {uploadFile ? (
-            <button className="btn btn-primary" onClick={submitUpload} disabled={uploading}>
-              {uploading ? (uploadProgress < 100 ? `${uploadProgress}%` : 'Processing…') : 'Drop It 📎'}
-            </button>
-          ) : (
-            <button type="submit" form="link-form" className="btn btn-primary" disabled={posting || !url.trim()}
-              onClick={async e => { e.preventDefault(); await submitPost(e as any); }}>
-              {posting ? 'Sharing...' : 'Drop It 🔗'}
-            </button>
-          )}
+      <form className="drop-composer" onSubmit={e => {
+        e.preventDefault();
+        if (uploadFile) submitUpload();
+        else submitPost(e);
+      }}>
+        {postError && <p role="alert">{postError}</p>}
+        {(uploadFile || url || note) && <input aria-label="Optional note" placeholder="Add a note (optional)" value={note} onChange={e => setNote(e.target.value)} disabled={posting || uploading}/>}
+        <div className="compose-row">
+          {uploadFile ? <>
+            <button type="button" title="Remove attachment" onClick={() => setUploadFile(null)} disabled={uploading}><X/></button>
+            <span>{uploadFile.name}</span>
+            {uploading && <small>{uploadProgress === 100 ? 'Processing…' : uploadProgress + '%'}</small>}
+          </> : <>
+            <button type="button" title="Attach an image or video" disabled={posting} onClick={() => fileInputRef.current?.click()}><Paperclip/></button>
+            <input type="url" aria-label="Link to share" placeholder="Paste a link or attach media…" value={url} disabled={posting} onChange={e => { setUrl(e.target.value); setPostError(''); }} required/>
+          </>}
+          <button title="Share drop" type="submit" disabled={posting || uploading || (!uploadFile && !url.trim())}>{posting ? 'Sending…' : <Send/>}</button>
         </div>
-        <input
-          ref={fileInputRef}
-          type="file"
+        <input ref={fileInputRef} type="file" hidden
           accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,video/x-matroska,video/mpeg,video/3gpp,image/jpeg,image/png,image/gif,image/webp,image/jxr,image/vnd.ms-photo,.jxr"
-          style={{ display: 'none' }}
-          onChange={e => { const f = e.target.files?.[0]; if (f) setUploadFile(f); e.target.value = ''; }}
-        />
-      </div>
+          onChange={e => { const f = e.target.files?.[0]; if (f) setUploadFile(f); e.target.value = ''; }}/>
+      </form>
 
-      {/* Feed */}
-      {posts.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--color-text-muted)' }}>
-          <p style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📭</p>
-          <p>Nothing dropped yet. Be the first!</p>
+      {!ready && !error && <p className="feed-status">Loading drops…</p>}
+      {ready && posts.length === 0 && !error && (
+        <div className="feed-empty">
+          {filter !== 'All drops' || search ? <>
+            <h2>No matching drops</h2>
+            <button onClick={() => { setSearch(''); setFilter('All drops'); }}>Show all drops</button>
+          </> : <>
+            <h2>Start the conversation</h2>
+            <p>Paste a link below or drop a photo or clip anywhere here.</p>
+            {canInvite && <button onClick={copyInvite}>{copied ? 'Invite copied!' : 'Invite a friend'}</button>}
+          </>}
         </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+      )}
+      {ready && posts.length > 0 && (
+        <div>
           {posts.map(post => {
             const myReactions = new Set(post.reactions.filter(r => r.userId === userId).map(r => r.emoji));
             const reactionCounts: Record<string, number> = {};
@@ -812,98 +733,73 @@ export default function GroupPage() {
             const hasEmbed = embed.type !== 'none';
             const isMyPost = post.author.id === userId;
             const totalReactions = post.reactions.length;
-            // Detect GIFs by URL extension or MIME stored in uploadType metadata
-            const isGif = post.uploadUrl?.toLowerCase().endsWith('.gif') ?? false;
             return (
-              <div key={post.id} className="card" style={{ padding: '0.9rem', opacity: deletingId === post.id ? 0.5 : 1, transition: 'opacity 0.2s' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <AuthorAvatar author={post.author} />
-                    <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{post.author.name}</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                    <time dateTime={isoDate(post.createdAt)} title={fullDate(post.createdAt)} style={{ cursor: 'default' }}>
-                      {timeAgo(post.createdAt)}
-                    </time>
-                    <button onClick={() => sharePost(post.id)} disabled={sharingId === post.id} title="Copy share link"
-                      style={{ fontSize: '0.8rem', opacity: 0.6, cursor: 'pointer', padding: '0 0.2rem', lineHeight: 1, background: 'none', border: 'none', transition: 'opacity 0.12s', color: sharedId === post.id ? 'var(--color-accent, #5b6af7)' : 'var(--color-text-muted)' }}
-                      onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-                      onMouseLeave={e => (e.currentTarget.style.opacity = '0.6')}>
-                      {sharingId === post.id ? '⏳' : sharedId === post.id ? '✅' : '🔗'}
-                    </button>
-                    {isMyPost && (
-                      <button onClick={() => deletePost(post.id)} disabled={deletingId === post.id} title="Delete post"
-                        style={{ color: 'var(--color-danger, #e05c5c)', fontSize: '0.8rem', opacity: 0.6, cursor: 'pointer', padding: '0 0.2rem', lineHeight: 1, background: 'none', border: 'none', transition: 'opacity 0.12s' }}
-                        onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-                        onMouseLeave={e => (e.currentTarget.style.opacity = '0.6')}>
-                        🗑️
-                      </button>
-                    )}
+              <article key={post.id} className="drop-row" aria-busy={deletingId === post.id}>
+                <div className="drop-avatar"><AuthorAvatar author={post.author} /></div>
+                <div className="drop-meta">
+                  <strong>{post.author.name}</strong>
+                  <time dateTime={isoDate(post.createdAt)} title={fullDate(post.createdAt)}>{timeAgo(post.createdAt)}</time>
+                  <div className="drop-tools">
+                    <button title="Add reaction" aria-expanded={picker === post.id} onClick={() => setPicker(picker === post.id ? null : post.id)}><SmilePlus/></button>
+                    <button title="Save in this browser" aria-pressed={saved.includes(post.id)} onClick={() => toggleSave(post.id)}><Bookmark fill={saved.includes(post.id) ? 'currentColor' : 'none'}/></button>
+                    <button title="Copy share link" disabled={sharingId === post.id} onClick={() => sharePost(post.id)}>{sharedId === post.id ? <Check/> : <Link2/>}</button>
+                    {isMyPost && <button title="Delete post" onClick={() => deletePost(post.id)} disabled={deletingId === post.id}><Trash2/></button>}
                   </div>
                 </div>
+                {post.note && <p className="drop-note">{post.note}</p>}
+                <div className="drop-media">
+                  {/* Uploaded video — uses UploadedVideo which handles processing/error/ready states */}
+                  {post.uploadType === 'video' && post.uploadUrl && (
+                    <UploadedVideo
+                      postId={post.id}
+                      groupId={groupId}
+                      initialStatus={post.uploadStatus}
+                      uploadUrl={post.uploadUrl}
+                    />
+                  )}
 
-                {post.note && <p style={{ marginBottom: '0.6rem', fontSize: '0.9rem' }}>{post.note}</p>}
+                  {post.uploadType === 'image' && post.uploadUrl && (
+                    <img
+                      src={post.uploadUrl}
+                      alt="uploaded"
+                      loading="lazy"
+                      decoding="async"
+                      onClick={() => setLightboxSrc(post.uploadUrl!)}
+                      style={{
+                        width: '100%',
+                        borderRadius: 8,
+                        maxHeight: 365,
+                        objectFit: 'contain',
+                        objectPosition: 'left',
+                        marginBottom: '0.5rem',
+                        cursor: 'zoom-in',
+                      }}
+                    />
+                  )}
 
-                {/* Uploaded video — uses UploadedVideo which handles processing/error/ready states */}
-                {post.uploadType === 'video' && post.uploadUrl && (
-                  <UploadedVideo
-                    postId={post.id}
-                    groupId={groupId}
-                    initialStatus={post.uploadStatus}
-                    uploadUrl={post.uploadUrl}
-                  />
-                )}
-
-                {post.uploadType === 'image' && post.uploadUrl && (
-                  // GIFs use objectFit:contain so the animation plays unclipped.
-                  // Static images keep objectFit:cover for a cleaner card crop.
-                  <img
-                    src={post.uploadUrl}
-                    alt="uploaded"
-                    loading="lazy"
-                    decoding="async"
-                    onClick={() => setLightboxSrc(post.uploadUrl!)}
-                    style={{
-                      width: '100%',
-                      borderRadius: 8,
-                      maxHeight: isGif ? undefined : 500,
-                      objectFit: isGif ? 'contain' : 'cover',
-                      background: isGif ? 'var(--color-surface-2)' : undefined,
-                      marginBottom: '0.5rem',
-                      cursor: 'zoom-in',
-                    }}
-                  />
-                )}
-
-                {!post.uploadUrl && post.url && (
-                  hasEmbed ? <PostEmbed url={post.url} preview={{ title: post.title, description: post.description, image: post.image, siteName: post.siteName }} /> : (
-                    <a href={post.url} target="_blank" rel="noopener noreferrer">
-                      <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, overflow: 'hidden', background: 'var(--color-surface-2)' }}>
-                        {post.image && (
-                          <div style={{ position: 'relative', width: '100%', height: 180 }}>
-                            <Image src={post.image} alt={post.title ?? ''} fill loading="lazy" style={{ objectFit: 'cover' }} unoptimized />
-                          </div>
-                        )}
-                        <div style={{ padding: '0.7rem 0.9rem' }}>
-                          {post.siteName && <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginBottom: '0.2rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{post.siteName}</p>}
-                          {post.title && <p style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.25rem' }}>{post.title}</p>}
-                          {post.description && <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{post.description}</p>}
-                          <p style={{ fontSize: '0.75rem', color: 'var(--color-accent)', marginTop: '0.35rem' }}>{post.url.slice(0, 60)}{post.url.length > 60 ? '...' : ''}</p>
+                  {!post.uploadUrl && post.url && (
+                    hasEmbed ? <PostEmbed url={post.url} preview={{ title: post.title, description: post.description, image: post.image, siteName: post.siteName }} /> : (
+                      <a className="drop-link" href={post.url} target="_blank" rel="noopener noreferrer">
+                        {post.image && <Image src={post.image} alt="" width={60} height={60} loading="lazy" unoptimized />}
+                        <div>
+                          <strong>{post.title || post.url}</strong>
+                          <p>{post.siteName || post.url}</p>
+                          {post.description && <p>{post.description}</p>}
                         </div>
-                      </div>
+                      </a>
+                    )
+                  )}
+
+                  {hasEmbed && post.url && (
+                    <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.4rem' }}>
+                      ↗ Open in {embed.type.charAt(0).toUpperCase() + embed.type.slice(1)}
                     </a>
-                  )
-                )}
+                  )}
 
-                {hasEmbed && post.url && (
-                  <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', display: 'block', marginBottom: '0.4rem' }}>
-                    ↗ Open in {embed.type.charAt(0).toUpperCase() + embed.type.slice(1)}
-                  </a>
-                )}
-
-                <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                  {REACTION_OPTIONS.map(emoji => (
-                    <button key={emoji} onClick={() => toggleReaction(post.id, emoji)}
+                </div>
+                <div className="drop-reactions">
+                  {REACTION_OPTIONS.filter(emoji => reactionCounts[emoji] || picker === post.id).map(emoji => (
+                    <button key={emoji} onClick={() => { setPicker(null); toggleReaction(post.id, emoji); }}
                       style={{ padding: '0.25rem 0.55rem', borderRadius: 20, fontSize: '0.85rem', border: `1px solid ${myReactions.has(emoji) ? 'var(--color-accent)' : 'var(--color-border)'}`, background: myReactions.has(emoji) ? 'rgba(91,106,247,0.15)' : 'transparent', color: 'var(--color-text)', transition: 'all 0.12s', cursor: 'pointer' }}>
                       {emoji}{reactionCounts[emoji] ? ` ${reactionCounts[emoji]}` : ''}
                     </button>
@@ -929,9 +825,10 @@ export default function GroupPage() {
                   currentUserAvatar={userAvatar}
                   postAuthorId={post.author.id}
                   userRole={group.role}
+                  preview={post.comments}
                   initialCount={post._count?.comments ?? 0}
                 />
-              </div>
+              </article>
             );
           })}
           {hasMorePosts && (

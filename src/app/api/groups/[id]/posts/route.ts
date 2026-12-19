@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   // A cursor (not an offset) means a new post arriving at the top while
   // scrolling never shifts the page boundary and skips a post.
   const search = req.nextUrl.searchParams;
-  const limitRaw = Number(search.get('limit'));
+  const limitRaw = Number(search.get('limit') ?? 25);
   const limit = Number.isFinite(limitRaw)
     ? Math.min(Math.max(Math.floor(limitRaw), 1), 100)
     : 25;
@@ -38,11 +39,37 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
   }
 
+  const filter = search.get('filter');
+  const query = search.get('q')?.trim();
+  const conditions: Prisma.PostWhereInput[] = [cursorWhere];
+  if (filter === 'Saved') conditions.push({ id: { in: search.get('saved')?.split(',') ?? [] } });
+  if (filter === 'Links') conditions.push({ url: { not: '' } });
+  if (filter === 'Images') conditions.push({ uploadType: 'image' });
+  if (filter === 'Videos') {
+    const hosts = ['youtube.com/', 'youtu.be/', 'tiktok.com/', 'facebook.com/', 'fb.watch/', 'twitch.tv/', 'povshare.cc/'];
+    conditions.push({ OR: [{ uploadType: 'video' }, ...hosts.map(host => ({
+      url: { contains: host, mode: 'insensitive' as const },
+    }))] });
+  }
+  if (query) {
+    const match = { contains: query, mode: 'insensitive' as const };
+    conditions.push({ OR: [{ title: match }, { note: match }, { url: match }, { author: { name: match } }] });
+  }
+
   const posts = await prisma.post.findMany({
-    where: { groupId: params.id, ...cursorWhere },
+    where: { groupId: params.id, AND: conditions },
     include: {
       author: { select: { id: true, name: true, avatar: true } },
       reactions: true,
+      _count: { select: { comments: true } },
+      comments: {
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 2,
+        select: {
+          id: true, body: true, createdAt: true, mentions: true,
+          author: { select: { id: true, name: true, avatar: true } },
+        },
+      },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit + 1,

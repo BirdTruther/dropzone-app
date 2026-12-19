@@ -10,6 +10,8 @@ interface PublicGroup { id: string; name: string; description?: string; emoji: s
 export default function GroupsPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const [groupsReady, setGroupsReady] = useState(false);
+  const [groupsError, setGroupsError] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [publicGroups, setPublicGroups] = useState<PublicGroup[]>([]);
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -19,7 +21,16 @@ export default function GroupsPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => { if (status === 'unauthenticated') router.push('/login'); }, [status, router]);
-  useEffect(() => { if (status === 'authenticated') fetch('/api/groups').then(r => r.json()).then(setGroups); }, [status]);
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    fetch('/api/groups').then(r => {
+      if (!r.ok) throw new Error();
+      return r.json();
+    }).then(data => {
+      setGroups(data);
+      setGroupsReady(true);
+    }).catch(() => setGroupsError(true));
+  }, [status]);
   useEffect(() => { if (status === 'authenticated') fetch('/api/groups/public').then(r => r.json()).then(setPublicGroups); }, [status]);
 
   function openModal() { setModalTab('choose'); setShowGroupModal(true); }
@@ -30,8 +41,10 @@ export default function GroupsPage() {
     setLoading(true);
     const res = await fetch('/api/groups', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
     const g = await res.json();
+    if (!res.ok) { setLoading(false); alert(g.error || 'Could not create group'); return; }
     setGroups(prev => [{ ...g, role: 'owner', _count: { members: 1, posts: 0 } }, ...prev]);
     closeModal();
+    router.push('/groups/' + g.id);
     setLoading(false);
   }
 
@@ -42,6 +55,8 @@ export default function GroupsPage() {
     if (res.ok) {
       const g = await res.json();
       router.push(`/groups/${g.id}`);
+    } else {
+      alert((await res.json()).error || 'Could not join group');
     }
     setLoading(false);
   }
@@ -58,7 +73,7 @@ export default function GroupsPage() {
   if (status === 'loading') return <div style={{ padding: '2rem', color: 'var(--color-text-muted)' }}>Loading...</div>;
 
   return (
-    <div style={{ maxWidth: 700, margin: '0 auto', padding: '2rem 1rem' }}>
+    <div className="group-directory" style={{ maxWidth: 700, margin: '0 auto', padding: '2rem 1rem' }}>
 
       {/* Page header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
@@ -73,10 +88,14 @@ export default function GroupsPage() {
       </div>
 
       {/* Groups list */}
-      {groups.length === 0 ? (
+      {groupsError ? <button className="btn btn-ghost" onClick={() => location.reload()}>Couldn’t load groups. Retry</button> : !groupsReady ? <p>Loading groups…</p> : groups.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--color-text-muted)' }}>
-          <p style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📭</p>
-          <p>No groups yet — create one or join with an invite code.</p>
+          <h2 style={{ color: 'var(--color-text)', fontSize: '1.15rem' }}>Share something with your people</h2>
+          <p style={{ margin: '0.5rem 0 1rem' }}>Start a private group or use an invite code.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+            <button className="btn btn-primary" onClick={() => { setModalTab('create'); setShowGroupModal(true); }}>Create group</button>
+            <button className="btn btn-ghost" onClick={() => { setModalTab('join'); setShowGroupModal(true); }}>Join with code</button>
+          </div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>

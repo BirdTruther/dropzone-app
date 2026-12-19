@@ -1,10 +1,13 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
+import { Bell, CircleUser, Shield, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 
 export default function Header() {
+  const path = usePathname();
   const { data: session } = useSession();
   const user = session?.user as { name?: string | null; email?: string | null; image?: string | null } | undefined;
   const [isSiteAdmin, setIsSiteAdmin] = useState(false);
@@ -51,6 +54,20 @@ export default function Header() {
     };
     return () => channel.close();
   }, [user]);
+
+  if (/^\/groups\/[^/]+\/?$/.test(path)) {
+    return (
+      <header className="feed-nav">
+        <Link className="feed-brand" href="/groups"><img src="/favicon-32x32.png" width={30} height={30} alt=""/>dropzone</Link>
+        <nav aria-label="Account">
+          <Link href="/groups"><Users/>Groups</Link>
+          <Link href="/notifications"><Bell/>Activity{unread > 0 && <b>{unread}</b>}</Link>
+          {isSiteAdmin && <Link href="/admin"><Shield/>Admin</Link>}
+          <Link href="/profile"><CircleUser/>Me</Link>
+        </nav>
+      </header>
+    );
+  }
 
   return (
     <>
@@ -148,7 +165,7 @@ export default function Header() {
                 {user.image ? (
                   <img src={user.image} alt={user.name ?? 'Profile'} width={32} height={32} style={{ borderRadius: '50%', objectFit: 'cover' }} />
                 ) : (
-                  <span style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--color-accent)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem', fontWeight: 600, color: '#fff', flexShrink: 0 }}>
+                  <span style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--color-primary)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.85rem', fontWeight: 600, color: '#fff', flexShrink: 0 }}>
                     {(user.name ?? 'U')[0].toUpperCase()}
                   </span>
                 )}

@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { MessageCircle } from 'lucide-react';
 import { timeAgo, isoDate, fullDate } from '@/lib/timeAgo';
 
 interface CommentAuthor { id: string; name: string; avatar?: string; }
-interface Comment {
+export interface Comment {
   id: string;
   body: string;
   createdAt: string;
@@ -21,6 +22,7 @@ interface Props {
   currentUserAvatar?: string; // ← added: real avatar for optimistic comments
   postAuthorId: string;
   userRole?: string;
+  preview?: Comment[];
   initialCount?: number;
 }
 
@@ -70,6 +72,7 @@ export default function CommentThread({
   currentUserAvatar,
   postAuthorId,
   userRole,
+  preview = [],
   initialCount = 0,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -91,26 +94,37 @@ export default function CommentThread({
   const bottomRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/posts/${postId}/comments`);
-    if (res.ok) {
-      const data: Comment[] = await res.json();
-      setComments(data);
-      setCount(data.length);
-      setLoaded(true);
-    }
-  }, [postId]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const newestReplyId = preview[0]?.id;
 
   useEffect(() => {
+    if (!open) return;
     fetch(`/api/groups/${groupId}/members`)
       .then(r => r.ok ? r.json() : [])
       .then(setMembers)
       .catch(() => {});
-  }, [groupId]);
+  }, [groupId, open]);
 
   useEffect(() => {
-    if (open && !loaded) load();
-  }, [open, loaded, load]);
+    setCount(initialCount);
+    setLoaded(false);
+  }, [initialCount, newestReplyId]);
+
+  useEffect(() => {
+    if (!open || loaded || submitting || loadFailed) return;
+    const controller = new AbortController();
+    fetch(`/api/posts/${postId}/comments`, { signal: controller.signal })
+      .then(res => {
+        if (!res.ok) throw new Error();
+        return res.json();
+      }).then((data: Comment[]) => {
+        if (controller.signal.aborted) return;
+        setComments(data);
+        setCount(data.length);
+        setLoaded(true);
+      }).catch(() => { if (!controller.signal.aborted) setLoadFailed(true); });
+    return () => controller.abort();
+  }, [open, loaded, submitting, loadFailed, postId, newestReplyId]);
 
   useEffect(() => {
     if (open) setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
@@ -188,9 +202,9 @@ export default function CommentThread({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ body: optimistic.body, mentionedUserIds }),
-    });
+    }).catch(() => null);
 
-    if (res.ok) {
+    if (res?.ok) {
       const real: Comment = await res.json();
       setComments(prev => prev.map(c => c.id === optimistic.id ? real : c));
     } else {
@@ -198,8 +212,10 @@ export default function CommentThread({
       // race-condition with concurrent submits
       setComments(prev => prev.filter(c => c.id !== optimistic.id));
       setCount(c => c - 1);
-      const d = await res.json().catch(() => ({}));
-      setError(d.error ?? 'Failed to post comment');
+      setBody(optimistic.body);
+      setPendingMentions(pendingMentions);
+      const d = await res?.json().catch(() => ({}));
+      setError(d?.error ?? 'Failed to post comment');
     }
     setSubmitting(false);
   }
@@ -221,7 +237,19 @@ export default function CommentThread({
     userRole === 'admin';
 
   return (
-    <div style={{ marginTop: '0.5rem' }}>
+    <div className="thread">
+      {!open && count > 0 && (
+        <div className="thread-preview">
+          {(loaded ? comments.slice(-2) : [...preview].reverse()).map(c => (
+            <div key={c.id}>
+              <Avatar author={c.author} />
+              <div><strong>{c.author.name}</strong> <time title={fullDate(c.createdAt)}>{timeAgo(c.createdAt)}</time>
+                <CommentBody body={c.body} mentions={c.mentions} members={members} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       <button
         onClick={() => { setOpen(o => !o); if (!open) setTimeout(() => inputRef.current?.focus(), 120); }}
         style={{
@@ -234,7 +262,7 @@ export default function CommentThread({
         onMouseLeave={e => (e.currentTarget.style.color = 'var(--color-text-muted)')}
         aria-expanded={open}
       >
-        <span>💬</span>
+        <MessageCircle size={15} />
         <span>{count > 0 ? `${count} comment${count === 1 ? '' : 's'}` : 'Comment'}</span>
         <span style={{ fontSize: '0.65rem', opacity: 0.6, transition: 'transform 0.15s', display: 'inline-block', transform: open ? 'rotate(180deg)' : 'none' }}>▼</span>
       </button>
@@ -256,7 +284,8 @@ export default function CommentThread({
             }
           `}</style>
 
-          {!loaded && (
+          {loadFailed && <button className="btn btn-ghost" onClick={() => setLoadFailed(false)}>Retry loading comments</button>}
+          {!loaded && !loadFailed && (
             <div style={{ color: 'var(--color-text-muted)', fontSize: '0.8rem', padding: '0.5rem 0' }}>Loading...</div>
           )}
 
