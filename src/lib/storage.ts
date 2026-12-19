@@ -1,7 +1,7 @@
 import { readdir, stat } from 'fs/promises';
 import { join } from 'path';
 
-function parsePositiveNumber(value: string | undefined, fallback: number): number {
+export function parsePositiveNumber(value: string | undefined, fallback: number): number {
   if (value === undefined) return fallback;
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : fallback;

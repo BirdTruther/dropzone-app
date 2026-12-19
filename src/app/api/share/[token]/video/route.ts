@@ -1,14 +1,13 @@
 // Public token-gated video streaming route.
 // Validates the share token (no session required) and streams the
-// associated Facebook-, POV- or TikTok-downloaded mp4 so unauthenticated share
+// associated archived mp4 so unauthenticated share
 // page visitors can play the video.
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { existsSync, statSync, createReadStream } from 'fs';
 import { join, sep } from 'path';
 import { Readable } from 'stream';
-import crypto from 'crypto';
-import { povCacheFilename } from '@/lib/pov';
+import { archiveKey } from '@/lib/quota';
 
 // Shared validation for GET and HEAD — resolves the share token and target
 // file without touching the filesystem stream. Returns an error Response,
@@ -22,7 +21,7 @@ async function resolveShareVideo(
   // Validate share token
   const share = await prisma.shareToken.findUnique({
     where: { token },
-    include: { post: { select: { url: true, uploadUrl: true, uploadType: true } } },
+    include: { post: { select: { url: true, mediaKey: true, uploadUrl: true, uploadType: true } } },
   });
 
   if (!share) return new Response('Not found', { status: 404 });
@@ -32,41 +31,8 @@ async function resolveShareVideo(
 
   const post = share.post;
 
-  // Determine the file to stream:
-  // - Facebook videos are stored as fb_<hash>.mp4 derived from the post URL
-  // - POV videos are stored as pov_<hash>.mp4 derived from the canonical /v/ URL
-  // - TikTok videos are stored as tt_<hash>.mp4 derived from the post URL
-  // - Uploaded videos use uploadUrl directly
-  let filename: string | null = null;
-
-  const isFacebook = (() => {
-    if (!post.url) return false;
-    try {
-      const host = new URL(post.url).hostname.replace('www.', '');
-      return ['facebook.com', 'm.facebook.com', 'fb.watch'].includes(host);
-    } catch { return false; }
-  })();
-
-  const isTikTok = (() => {
-    if (!post.url) return false;
-    try {
-      const host = new URL(post.url).hostname.replace('www.', '');
-      return ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com', 'm.tiktok.com'].includes(host);
-    } catch { return false; }
-  })();
-
-  if (isFacebook && post.url) {
-    const hash = crypto.createHash('sha256').update(post.url).digest('hex').slice(0, 16);
-    filename = `fb_${hash}.mp4`;
-  } else if (isTikTok && post.url) {
-    const hash = crypto.createHash('sha256').update(post.url).digest('hex').slice(0, 16);
-    filename = `tt_${hash}.mp4`;
-  } else if (post.url && povCacheFilename(post.url)) {
-    filename = povCacheFilename(post.url);
-  } else if (post.uploadType === 'video' && post.uploadUrl) {
-    filename = post.uploadUrl.split('/').pop() ?? null;
-  }
-
+  if (post.mediaKey === '') return { processing: true };
+  const filename = archiveKey(post.url) ?? (post.uploadType === 'video' ? post.uploadUrl?.split('/').pop() : null);
   if (!filename) return new Response('No video associated with this post', { status: 404 });
 
   const uploadsDir = join(process.cwd(), 'public', 'uploads');

@@ -1,3 +1,4 @@
+import { prisma } from '@/lib/prisma';
 import { NextRequest } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -32,6 +33,13 @@ async function resolveUpload(
   const filename = params.filename.replace(/[^a-zA-Z0-9._-]/g, '');
   if (!filename || filename.startsWith('.')) return new Response('Not found', { status: 404 });
 
+  const userId = session.user.id;
+  const access = await prisma.post.findFirst({
+    where: { OR: [{ uploadUrl: '/api/uploads/' + filename }, { uploadUrl: '/uploads/' + filename }, { mediaKey: filename }],
+      group: { members: { some: { userId } } } }, select: { id: true },
+  });
+  if (!access && !await prisma.user.findFirst({ where: { id: userId, isSiteAdmin: true } }))
+    return new Response('Not found', { status: 404 });
   const uploadsDir = join(process.cwd(), 'public', 'uploads');
   const filePath = join(uploadsDir, filename);
 

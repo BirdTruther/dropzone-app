@@ -1,4 +1,5 @@
 'use client';
+import Supporter from '@/components/Supporter';
 
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -19,13 +20,14 @@ export default function ProfilePage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [avatar, setAvatar] = useState('');
+  const [supporter, setSupporter] = useState(false);
   const [bio, setBio] = useState<string>();
   const [avatarData, setAvatarData] = useState('');
   useEffect(() => {
     if (status === 'authenticated') fetch('/api/user').then(r => {
       if (!r.ok) throw new Error();
       return r.json();
-    }).then(profile => setBio(profile.bio ?? '')).catch(() => setProfileMsg({ type: 'err', text: 'Could not load bio. Refresh to retry.' }));
+    }).then(profile => { setSupporter(profile.supporter); setBio(profile.bio ?? ''); }).catch(() => setProfileMsg({ type: 'err', text: 'Could not load bio. Refresh to retry.' }));
   }, [status]);
   const [profileMsg, setProfileMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -155,7 +157,8 @@ export default function ProfilePage() {
         {avatarData ? <img src={avatarData} width={64} height={64} alt="New avatar" style={{ borderRadius: '50%' }}/> :
           <AvatarImage src={avatar === user?.image ? avatar : null} name={name} size={64}/>}
         <div>
-          <h1>{name || 'Your Profile'}</h1>
+          <h1>{name || 'Your Profile'}{supporter && <Supporter/>}</h1>
+          <a href="/donate" style={{color:'var(--color-accent)'}}>{supporter ? 'Thanks for your support! · ' : ''}Donate to Dropzone</a>
           <p style={{ color: 'var(--color-text-muted)', fontSize: '0.875rem' }}>{email}</p>
         </div>
       </div>

@@ -17,7 +17,7 @@ export async function GET() {
   if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const users = await prisma.user.findMany({
-    select: { id: true, name: true, email: true, avatar: true, isSiteAdmin: true, createdAt: true,
+    select: { id: true, name: true, email: true, avatar: true, supporter: true, isSiteAdmin: true, createdAt: true,
       _count: { select: { posts: true, memberships: true } } },
     orderBy: { createdAt: 'desc' },
   });
@@ -41,7 +41,13 @@ export async function PATCH(req: NextRequest) {
   const admin = await requireSiteAdmin();
   if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-  const { userId, isSiteAdmin } = await req.json();
+  const { userId, isSiteAdmin, supporter } = await req.json();
+  if (typeof userId !== 'string') return NextResponse.json({ error: 'Invalid user' }, { status: 400 });
+  if (typeof supporter === 'boolean') {
+    await prisma.user.update({ where: { id: userId }, data: { supporter } });
+    return NextResponse.json({ ok: true });
+  }
+  if (typeof isSiteAdmin !== 'boolean') return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
   if (userId === admin.id) return NextResponse.json({ error: 'Cannot change your own role' }, { status: 400 });
 
   const updated = await prisma.user.update({ where: { id: userId }, data: { isSiteAdmin } });

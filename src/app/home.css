@@ -1,0 +1,40 @@
+.home { max-width: 1190px; margin: auto; padding: 0 5vw 48px; }
+body:has(.home) { background: radial-gradient(ellipse at 76% 27%, #1c373e, transparent 44%), #111318; }
+.pitch,.home-row { display:grid; grid-template-columns: 1fr 1.14fr; align-items:center; gap: 6%; padding: clamp(44px,7vw,100px) 0; }
+.home h1 { font-size:clamp(3rem,6.2vw,5.8rem); letter-spacing:-.064em; line-height:1; margin:20px 0 24px; color:white; }
+.home em { color:var(--color-accent); font-style:normal; }
+.home p { color:#c0cad5; font-size:1.08rem; }
+.home .overline,.home .start,.squad button,.squad header,.msg,.source { display:flex; align-items:center; gap:9px; }
+.home .overline { text-transform:uppercase; font-size:12px; font-weight:700; letter-spacing:.13em; color:var(--color-accent); }
+.home .start { background:var(--color-accent); color:#0b2224; font-weight:750; width:fit-content; padding:13px 21px; border-radius:10px; margin:28px 0 9px; }
+.home .start:hover { background:var(--color-accent-hover); }
+.home small,.squad footer { color:#adb8c8; font-size:13px; }
+.squad { background:var(--color-surface); border:1px solid #394550; border-radius:18px; box-shadow:0 26px 58px #0005; overflow:hidden; }
+.squad header { font-weight:700; padding:16px 22px; border-bottom:1px solid #363b43; }
+.squad header small { font-weight:400; }
+.squad button { margin-left:auto; font-size:14px; font-weight:600; color:var(--color-accent); padding:6px; }
+.squad button:hover,.home-row a:hover { text-decoration:underline; }
+.msg { margin:20px 22px 7px; }
+.msg b { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:#6554b6; }
+.clip { margin:0 22px 20px 63px; }
+.clip p { color:white; font-size:16px; }
+.squad video { display:block; width:100%; aspect-ratio:16/9; border-radius:10px; margin-top:12px; background:#101216; }
+.source { color:var(--color-accent); font-size:13px; margin:4px 0 12px; }
+.reply { font-size:14px; }
+.reply span { padding:4px 10px; border-radius:16px; background:#38313b; margin-right:10px; }
+.squad footer { padding:14px 22px; background:#15191f; }
+.sample-invite { display:grid; gap:16px; padding:32px 22px; }
+.sample-invite button { margin:0; background:#193335; padding:12px; border-radius:8px; justify-content:space-between; }
+.home-row { border-top:1px solid #303640; padding:40px 0; }
+.home h2 { font-size:clamp(1.45rem,2.5vw,2rem); }
+.home-row a { color:var(--color-accent); }
+.home-row div a { display:inline-flex; align-items:center; gap:6px; margin-top:10px; }
+@media(max-width:800px) {
+ .home { max-width:570px; }
+ .pitch,.home-row { grid-template-columns:1fr; gap:24px; }
+ .home h1 { font-size:clamp(3rem,12vw,4rem); }
+ .clip { margin:0 14px 20px; }
+ .squad header,.squad footer { padding:12px 14px; }
+ .msg { margin:16px 14px 8px; }
+ .sample-invite { padding:20px 14px; }
+}

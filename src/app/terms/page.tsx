@@ -1,61 +1,19 @@
+import { contactLink } from '@/lib/contact';
+export const dynamic = 'force-dynamic';
+
 export default function TermsPage() {
-  return (
-    <div className="policy-page">
-      <h1>Terms of Service</h1>
-      <p style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem', marginBottom: '2rem' }}>Last updated: May 2026</p>
-
-      <h2>What is Dropzone?</h2>
-      <p>Dropzone is a private, invite-only link-sharing application for small groups of trusted users. Access is granted solely by the administrator. By using Dropzone, you agree to these terms.</p>
-
-      <h2>Eligibility</h2>
-      <p>You must be invited by the app administrator to create an account. Dropzone is not open to the general public. You must be at least 13 years of age to use this service.</p>
-
-      <h2>Acceptable Use</h2>
-      <p>You agree not to use Dropzone to post or share content that is:</p>
-      <ul style={{ paddingLeft: '1.25rem', marginTop: '0.5rem' }}>
-        <li>Illegal under applicable law</li>
-        <li>Harmful, threatening, or harassing to other users</li>
-        <li>Content that infringes on the intellectual property rights of others</li>
-        <li>Malware, spam, or any content intended to disrupt the service</li>
-      </ul>
-
-      <h2>Your Content</h2>
-      <p>You retain ownership of any content you post. By posting, you grant the administrator a limited license to store and display your content to other members of your groups within the Dropzone platform. Your content is not shared publicly unless you explicitly use the share link feature.</p>
-
-      <h2>Account Termination</h2>
-      <p>The administrator reserves the right to suspend or delete any account at any time, particularly in cases of abuse or violation of these terms. You may also request deletion of your own account at any time via the Data Deletion page.</p>
-
-      <h2>Disclaimer of Warranties</h2>
-      <p>Dropzone is provided as-is for personal, non-commercial use. No guarantees are made regarding uptime, data retention, or availability. Use of this service is at your own risk.</p>
-
-      <h2>Changes to These Terms</h2>
-      <p>These terms may be updated at any time. Continued use of Dropzone after changes are posted constitutes acceptance of the revised terms.</p>
-
-      <h2>Contact</h2>
-      <p>This is a private self-hosted application. For any questions or concerns, open a ticket in the Discord support server:</p>
-      <a
-        href="https://discord.gg/qEnkgupCmZ"
-        target="_blank"
-        rel="noopener noreferrer"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.5rem 1.25rem',
-          borderRadius: 'var(--radius-sm)',
-          background: '#5865F2',
-          color: '#fff',
-          fontWeight: 600,
-          fontSize: '0.875rem',
-          textDecoration: 'none',
-          marginTop: '0.75rem',
-        }}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/>
-        </svg>
-        Open a Ticket on Discord
-      </a>
-    </div>
-  );
+  return <div className="policy-page">
+    <h1>Terms of Service</h1>
+    <p>Updated December 19, 2026 · Dropzone by BirdTruther</p>
+    <h2>Using Dropzone</h2>
+    <p>Dropzone is free for people 13 and older. Keep your login and private invitations safe. Groups start private. Only share posts outside the group with permission.</p>
+    <h2>Share responsibly</h2>
+    <p>Share only content you have permission to post, store and share. Follow the rules of the original service. You keep your rights and allow us to host, convert and display your posts for the people you share with. Do not post illegal content, harassment, spam, malware or private information without consent.</p>
+    <h2>Storage and moderation</h2>
+    <p>Uploads and supported clip archives have no automatic expiry. Storage and request limits apply to everyone. Source sites can block access or remove a clip before it is archived. Keep your own backups. We may remove content or accounts for abuse.</p>
+    <h2>Reports and takedowns</h2>
+    <p>Use the flag on a group or post, or <a href={contactLink()}>contact BirdTruther</a> with the link, your contact details and the reason for removal. We review reports and honor valid takedown requests.</p>
+    <h2>Optional support</h2>
+    <p>Donations go through an external provider. Supporter badges are cosmetic. For managed hosting or commercial licensing, <a href={contactLink()}>contact BirdTruther</a>.</p>
+  </div>;
 }

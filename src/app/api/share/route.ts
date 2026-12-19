@@ -2,10 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { existsSync } from 'fs';
-import path from 'path';
 import { queueArchive } from '@/lib/dropContent';
-import { povCacheFilename } from '@/lib/pov';
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -25,7 +22,7 @@ export async function POST(req: NextRequest) {
   const isMember = post.group.members.some((m: any) => m.userId === userId);
   if (!isMember) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-  queueArchive(post.url);
+  queueArchive(post);
 
   // Reuse existing token if one exists for this post
   const existing = await prisma.shareToken.findFirst({ where: { postId } });
@@ -36,27 +33,6 @@ export async function POST(req: NextRequest) {
 
   const shareToken = await prisma.shareToken.create({ data: { postId } });
   const url = `${process.env.NEXTAUTH_URL}/share/${shareToken.token}`;
-
-  // For POV, with one extra reason to start it here too: if the
-  // post was created before this feature existed, the share link is
-  // the last chance to archive the clip before its ~8 hour expiry.
-  const povFilename = post.url ? povCacheFilename(post.url) : null;
-  if (povFilename) {
-    const outPath = path.join(process.cwd(), 'public', 'uploads', povFilename);
-    if (!existsSync(outPath)) {
-      const baseUrl = process.env.NEXTAUTH_URL ?? 'http://localhost:3000';
-      fetch(`${baseUrl}/api/fetch-pov`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-internal-secret': process.env.INTERNAL_API_SECRET ?? '',
-        },
-        body: JSON.stringify({ url: post.url }),
-      }).catch((err) => {
-        console.error('[share] background POV pre-download failed:', err);
-      });
-    }
-  }
 
   return NextResponse.json({ url });
 }

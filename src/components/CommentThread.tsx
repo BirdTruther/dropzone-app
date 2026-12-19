@@ -1,10 +1,11 @@
 'use client';
+import Supporter from '@/components/Supporter';
 
 import { useState, useEffect, useRef } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { timeAgo, isoDate, fullDate } from '@/lib/timeAgo';
 
-interface CommentAuthor { id: string; name: string; avatar?: string; }
+interface CommentAuthor { supporter?: boolean; id: string; name: string; avatar?: string; }
 export interface Comment {
   id: string;
   body: string;
@@ -243,7 +244,7 @@ export default function CommentThread({
           {(loaded ? comments.slice(-2) : [...preview].reverse()).map(c => (
             <div key={c.id}>
               <Avatar author={c.author} />
-              <div><strong>{c.author.name}</strong> <time title={fullDate(c.createdAt)}>{timeAgo(c.createdAt)}</time>
+              <div><strong>{c.author.name}{c.author.supporter && <Supporter/>}</strong> <time title={fullDate(c.createdAt)}>{timeAgo(c.createdAt)}</time>
                 <CommentBody body={c.body} mentions={c.mentions} members={members} />
               </div>
             </div>
@@ -298,7 +299,7 @@ export default function CommentThread({
               <Avatar author={comment.author} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem', marginBottom: '0.15rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 600, fontSize: '0.8rem' }}>{comment.author.name}</span>
+                  <span style={{ fontWeight: 600, fontSize: '0.8rem' }}>{comment.author.name}{comment.author.supporter && <Supporter/>}</span>
                   <time
                     dateTime={isoDate(comment.createdAt)}
                     title={fullDate(comment.createdAt)}

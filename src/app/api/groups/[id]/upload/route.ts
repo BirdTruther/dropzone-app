@@ -8,7 +8,9 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { MAX_FILE_SIZE, MAX_VOLUME_SIZE, getUploadsSize, formatBytes } from '@/lib/storage';
+import { allowed, slowDown } from '@/lib/limits';
+import { publish, preflight, StorageFull } from '@/lib/quota';
+import { MAX_FILE_SIZE, formatBytes } from '@/lib/storage';
 import { notifyGroupMembers } from '@/lib/notifications';
 
 const execFileAsync = promisify(execFile);
@@ -144,13 +146,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   });
   if (!membership) return NextResponse.json({ error: 'Not a member' }, { status: 403 });
 
+  if (!await allowed('post', user.id, 30)) return slowDown();
+  if (!isAdmin && Number(req.headers.get('content-length')) > MAX_FILE_SIZE + 65536)
+    return NextResponse.json({ error: 'File too large. Maximum ' + formatBytes(MAX_FILE_SIZE) }, { status: 413 });
   const formData = await req.formData();
   const file = formData.get('file') as File | null;
   const note = (formData.get('note') as string | null)?.trim() ?? undefined;
 
   if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 });
 
-  console.log(`[upload] file.name=${file.name} file.type=${file.type} file.size=${file.size} isAdmin=${isAdmin}`);
 
   if (!isAdmin && file.size > MAX_FILE_SIZE) {
     return NextResponse.json({ error: `File too large (max ${formatBytes(MAX_FILE_SIZE)})` }, { status: 400 });
@@ -163,100 +167,49 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   if (!isVideo && !isImage) return NextResponse.json({ error: 'Unsupported file type' }, { status: 400 });
 
-  if (!isAdmin) {
-    const currentSize = await getUploadsSize();
-    if (currentSize + file.size > MAX_VOLUME_SIZE) {
-      return NextResponse.json({ error: `Storage is full (${formatBytes(currentSize)} / ${formatBytes(MAX_VOLUME_SIZE)}). Please contact the admin.` }, { status: 507 });
-    }
-  }
-
+  const owner = { authorId: user.id, groupId: params.id };
   const uploadDir = join(process.cwd(), 'public', 'uploads');
   await mkdir(uploadDir, { recursive: true });
-
   const id = randomUUID();
+  const quotaError = (error: unknown) => {
+    if (!(error instanceof StorageFull)) throw error;
+    return NextResponse.json({ error: error.message }, { status: 507 });
+  };
+  try { await preflight(owner, file.size); } catch (error) { return quotaError(error); }
 
   if (isImage) {
-    if (isJxrFile(file)) {
-      const jxrFilename = `${id}.tmp.jxr`;
-      const jxrPath = join(uploadDir, jxrFilename);
-      const outFilename = `${id}.png`;
-      const outPath = join(uploadDir, outFilename);
-
-      const buffer = Buffer.from(await file.arrayBuffer());
-      await writeFile(jxrPath, buffer);
-      console.log(`[upload] JXR written: ${jxrPath} (${buffer.length} bytes)`);
-
-      try {
-        await convertJxrToPng(jxrPath, outPath);
-
-        if (!existsSync(outPath) || statSync(outPath).size < MIN_VALID_BYTES) {
-          throw new Error('Pipeline produced no valid PNG output');
+    const jxr = isJxrFile(file);
+    const filename = id + '.' + (jxr ? 'png' : file.type === 'image/jpeg' ? 'jpg' : file.type.slice(6));
+    const temp = join(uploadDir, '.' + filename);
+    const input = join(uploadDir, id + '.tmp.jxr');
+    try {
+      await writeFile(jxr ? input : temp, Buffer.from(await file.arrayBuffer()));
+      if (jxr) {
+        try {
+          await convertJxrToPng(input, temp);
+          if (statSync(temp).size < MIN_VALID_BYTES) throw new Error();
+        } catch {
+          return NextResponse.json({ error: 'Could not convert JXR image.' }, { status: 422 });
         }
-        console.log(`[upload] JXR->PNG success: ${statSync(outPath).size} bytes`);
-      } catch (err: any) {
-        await unlink(jxrPath).catch(() => {});
-        console.error(`[upload] JXR conversion failed: ${err.message}`);
-        return NextResponse.json(
-          { error: 'Could not convert JXR image. Check server logs for details.' },
-          { status: 422 },
-        );
       }
-
-      await unlink(jxrPath).catch(() => {});
-
-      const post = await prisma.post.create({
-        data: {
-          url: '',
-          note: note || null,
-          uploadUrl: `/api/uploads/${outFilename}`,
-          uploadType: 'image',
-          uploadStatus: null,
-          authorId: user.id,
-          groupId: params.id,
-        },
-        include: { author: { select: { id: true, name: true, avatar: true } }, reactions: true },
-      });
-      notifyGroupMembers({
-        groupId: params.id,
-        actorId: user.id,
-        type: 'new_post',
-        message: 'uploaded an image',
-      }).catch(() => {});
+      const post = await publish(owner, temp, filename, tx => tx.post.create({
+        data: { ...owner, note: note || null, uploadUrl: '/api/uploads/' + filename, uploadType: 'image' },
+        include: { author: { select: { id: true, name: true, avatar: true, supporter: true } }, reactions: true },
+      }));
+      notifyGroupMembers({ groupId: params.id, actorId: user.id, type: 'new_post', message: 'uploaded an image' }).catch(() => {});
       return NextResponse.json(post, { status: 201 });
+    } catch (error) { return quotaError(error); }
+    finally {
+      await unlink(temp).catch(() => {});
+      if (jxr) await unlink(input).catch(() => {});
     }
-
-    // Standard image — write directly
-    const ext = file.name.split('.').pop() ?? 'jpg';
-    const filename = `${id}.${ext}`;
-    const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(join(uploadDir, filename), buffer);
-
-    const post = await prisma.post.create({
-      data: {
-        url: '',
-        note: note || null,
-        uploadUrl: `/api/uploads/${filename}`,
-        uploadType: 'image',
-        uploadStatus: null,
-        authorId: user.id,
-        groupId: params.id,
-      },
-      include: { author: { select: { id: true, name: true, avatar: true } }, reactions: true },
-    });
-    notifyGroupMembers({
-      groupId: params.id,
-      actorId: user.id,
-      type: 'new_post',
-      message: 'uploaded an image',
-    }).catch(() => {});
-    return NextResponse.json(post, { status: 201 });
   }
 
   // Video path
   const tmpFilename = `${id}.tmp`;
   const tmpPath = join(uploadDir, tmpFilename);
   const outFilename = `${id}.mp4`;
-  const outPath = join(uploadDir, outFilename);
+  const outPath = join(uploadDir, '.' + outFilename);
 
   const buffer = Buffer.from(await file.arrayBuffer());
   await writeFile(tmpPath, buffer);
@@ -271,7 +224,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       authorId: user.id,
       groupId: params.id,
     },
-    include: { author: { select: { id: true, name: true, avatar: true } }, reactions: true },
+    include: { author: { select: { id: true, name: true, avatar: true, supporter: true } }, reactions: true },
   });
   notifyGroupMembers({
     groupId: params.id,
@@ -287,16 +240,16 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (!existsSync(outPath) || statSync(outPath).size < MIN_VALID_BYTES) {
         throw new Error('Output file missing or too small after conversion');
       }
-      await prisma.post.update({ where: { id: postId }, data: { uploadStatus: 'ready' } });
+      await unlink(tmpPath).catch(() => {});
+      await publish(owner, outPath, outFilename, tx => tx.post.update({
+        where: { id: postId }, data: { uploadStatus: 'ready' },
+      }), postId);
     } catch (err) {
       console.error(`[upload] ffmpeg conversion failed for post ${postId}:`, err);
-      await prisma.post.update({ where: { id: postId }, data: { uploadStatus: 'error' } }).catch(() => {});
+      await prisma.post.update({ where: { id: postId }, data: { uploadStatus: err instanceof StorageFull ? 'full' : 'error' } }).catch(() => {});
     } finally {
       if (existsSync(tmpPath)) unlink(tmpPath).catch(() => {});
-      if (existsSync(outPath)) {
-        const { size } = statSync(outPath);
-        if (size < MIN_VALID_BYTES) unlink(outPath).catch(() => {});
-      }
+      await unlink(outPath).catch(() => {});
     }
   });
 

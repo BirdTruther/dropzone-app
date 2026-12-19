@@ -1,14 +1,24 @@
+import { count } from '@/lib/count';
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rename, stat, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { resolvePovDownloadUrl } from './pov';
+import { prisma } from './prisma';
+import { allowed, slowDown } from './limits';
+import { archiveKey, attachCached, preflight, publish, StorageFull } from './quota';
+
 const run = promisify(execFile);
 const hosts = {
+  medal: ['medal.tv'], streamable: ['streamable.com'],
+  pov: ['povshare.cc'],
   fb: ['facebook.com', 'm.facebook.com', 'fb.watch'],
   tt: ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com', 'm.tiktok.com'],
 };
@@ -25,7 +35,7 @@ function createQueue() {
     running: 0,
     waiting: [] as Array<() => Promise<void>>,
     pending: new Set<string>(),
-    failed: new Map<string, number>(),
+    failed: new Map<string, { until: number; message: string }>(),
     verified: new Map<string, string>(),
   };
 }
@@ -53,16 +63,30 @@ async function playable(file: string) {
   } catch { return false; }
 }
 
-async function processVideo(url: string, output: string) {
+type ArchivePost = { mediaKey: string | null; id: string; groupId: string; authorId: string; url: string };
+async function processVideo(post: ArchivePost, filename: string) {
+  const { url } = post;
+  const direct = resolvePovDownloadUrl(url);
+  await preflight(post, 1);
   await mkdir(dir, { recursive: true });
   const stem = join(dir, '.archive-' + randomUUID());
   const input = stem + '.source.mp4';
   const temp = stem + '.encode.mp4';
   try {
-    await run('yt-dlp', [
+    if (direct) {
+      const res = await fetch(direct, { signal: AbortSignal.timeout(180000), redirect: 'error' });
+      if (!res.ok || !res.body || Number(res.headers.get('content-length')) > maxBytes) throw new Error('Unavailable');
+      let total = 0;
+      await pipeline(res.body as any, async function* (stream: AsyncIterable<Uint8Array>) {
+        for await (const chunk of stream) {
+          if ((total += chunk.length) > maxBytes) throw new Error('Video too large');
+          yield chunk;
+        }
+      }, createWriteStream(input));
+    } else await run('yt-dlp', [
       '--no-playlist', '--no-progress', '--no-part', '--max-filesize', String(maxBytes),
       '-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best',
-      '--merge-output-format', 'mp4', '-o', input, '--', url,
+      '--merge-output-format', 'mp4', '-o', input, '--', url.replace(/^https?:\/\/www\.streamable\.com\//i, 'https://streamable.com/'),
     ], { timeout: 180000 });
     if ((await stat(input)).size > maxBytes) throw new Error('Video too large');
     await run('ffmpeg', [
@@ -72,17 +96,21 @@ async function processVideo(url: string, output: string) {
       '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', temp,
     ], { timeout: 300000 });
     if (!await playable(temp)) throw new Error('Invalid output');
-    await rename(temp, output);
+    await unlink(input).catch(() => {});
+    await publish(post, temp, filename, tx => tx.post.update({
+      where: { id: post.id, url }, data: { mediaKey: filename },
+    }), post.id);
   } finally {
     await Promise.allSettled([unlink(input), unlink(temp)]);
   }
 }
 
-export async function archiveStatus(source: Source, url: string, start = false, retry = false) {
+export async function archiveStatus(source: Source, url: string, post?: ArchivePost, start = false, retry = false) {
   const parsed = new URL(url);
-  if (!['http:', 'https:'].includes(parsed.protocol) ||
+  if (parsed.port || parsed.username || parsed.password || !['http:', 'https:'].includes(parsed.protocol) ||
       !hosts[source].includes(parsed.hostname.replace(/^www\./, ''))) throw new Error('Unsupported source');
-  const filename = source + '_' + createHash('sha256').update(url).digest('hex').slice(0, 16) + '.mp4';
+  const filename = archiveKey(url);
+  if (!filename || !filename.startsWith(source + '_')) throw new Error('Unsupported clip');
   const output = join(dir, filename);
   const pending = { status: 'pending' };
   if (jobs.pending.has(filename)) return pending;
@@ -92,26 +120,41 @@ export async function archiveStatus(source: Source, url: string, start = false, 
     if (jobs.verified.get(filename) === version || await playable(output)) {
       if (jobs.verified.size >= 2000) jobs.verified.clear();
       jobs.verified.set(filename, version);
+      if (post) {
+        try { await attachCached(post, filename, file.size); }
+        catch (error) {
+          if (error instanceof StorageFull) return { status: 'error', error: error.message };
+          throw error;
+        }
+      }
       return { status: 'ready', url: '/api/uploads/' + filename + '?v=' + version };
     }
   }
 
   if (jobs.pending.has(filename)) return pending;
-  if (!retry && (jobs.failed.get(filename) ?? 0) > Date.now()) {
-    return { status: 'error', error: 'This clip could not be archived. It may be private or unavailable.' };
-  }
-  if (!start) return { status: 'not_started' };
+  const failureKey = filename + ':' + post?.id;
+  const failure = jobs.failed.get(failureKey);
+  if (!retry && failure && failure.until > Date.now()) return { status: 'error', error: failure.message };
+  if (!start || !post) return { status: 'not_started' };
   if (jobs.waiting.length >= 24) return { status: 'error', error: 'The video queue is full. Try again shortly.' };
+  if (!await allowed('archive', post.authorId, 12)) {
+    return { status: 'error', error: 'Archive limit reached. Wait a minute, then retry.' };
+  }
+  if (jobs.pending.has(filename)) return pending;
   jobs.pending.add(filename);
-  jobs.failed.delete(filename);
+  jobs.failed.delete(failureKey);
   jobs.waiting.push(async () => {
     try {
-      await processVideo(url, output);
+      await processVideo(post, filename);
+      await count('archive');
     } catch (error) {
       // Avoid logging private post URLs or downloader arguments.
       console.warn('[archive]', source, 'failed', (error as NodeJS.ErrnoException).code ?? 'media');
       if (jobs.failed.size >= 1000) jobs.failed.clear();
-      jobs.failed.set(filename, Date.now() + cooldown);
+      jobs.failed.set(failureKey, {
+        until: Date.now() + cooldown,
+        message: error instanceof StorageFull ? error.message : 'This clip could not be archived. It may be private or unavailable.',
+      });
     } finally {
       jobs.pending.delete(filename);
     }
@@ -122,16 +165,20 @@ export async function archiveStatus(source: Source, url: string, start = false, 
 
 export async function handleArchive(req: NextRequest, source: Source) {
   const start = req.method === 'POST';
-  const secret = process.env.INTERNAL_API_SECRET;
-  const internal = start && secret && req.headers.get('x-internal-secret') === secret;
-  if (!internal && !(await getServerSession(authOptions))?.user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const userId = (await getServerSession(authOptions))?.user?.id;
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (start && !await allowed('archive-request', userId, 30)) return slowDown();
   try {
     const body = start ? await req.json() : null;
     const url = start ? body.url : req.nextUrl.searchParams.get('url');
     if (typeof url !== 'string') throw new Error();
-    const data = await archiveStatus(source, url, start, body?.retry === true);
+    const id = start ? body.postId : req.nextUrl.searchParams.get('postId');
+    const post = await prisma.post.findFirst({
+      where: { id: typeof id === 'string' ? id : undefined, url, group: { members: { some: { userId } } } },
+      select: { id: true, groupId: true, authorId: true, url: true, mediaKey: true },
+    });
+    if (!post) return NextResponse.json({ error: 'Clip not found in your groups.' }, { status: 404 });
+    const data = await archiveStatus(source, url, post, start, body?.retry === true);
     return NextResponse.json(data, {
       status: start && data.status === 'pending' ? 202 : 200,
       headers: { 'Cache-Control': 'private, no-store' },

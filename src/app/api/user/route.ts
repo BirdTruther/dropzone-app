@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { email: session.user.email },
-    select: { bio: true, ...Object.fromEntries(PREF_FIELDS.map(f => [f, true])) },
+    select: { supporter: true, bio: true, ...Object.fromEntries(PREF_FIELDS.map(f => [f, true])) },
   });
   if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json(user);
@@ -33,7 +33,10 @@ export async function PATCH(req: NextRequest) {
 
   const updates: Record<string, any> = {};
 
-  if (name?.trim()) updates.name = name.trim();
+  if (name?.trim()) {
+    if (name.trim().length > 80) return NextResponse.json({ error: 'Display names must be 80 characters or fewer.' }, { status: 400 });
+    updates.name = name.trim();
+  }
   if (bio !== undefined) {
     if (typeof bio !== 'string' || bio.length > 240) {
       return NextResponse.json({ error: 'Bio must be 240 characters or fewer.' }, { status: 400 });
@@ -65,6 +68,8 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (email?.trim() && email.trim() !== user.email) {
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email.trim()) || email.length > 254)
+      return NextResponse.json({ error: 'Invalid email address' }, { status: 400 });
     const exists = await prisma.user.findUnique({ where: { email: email.trim() } });
     if (exists) return NextResponse.json({ error: 'Email already in use' }, { status: 400 });
     updates.email = email.trim();
@@ -75,6 +80,11 @@ export async function PATCH(req: NextRequest) {
     const valid = await bcrypt.compare(currentPassword, user.password);
     if (!valid) return NextResponse.json({ error: 'Current password is incorrect' }, { status: 400 });
     updates.password = await bcrypt.hash(newPassword, 12);
+  }
+
+  if (updates.email || updates.password) {
+    updates.resetDigest = null;
+    updates.resetUntil = null;
   }
 
   // Handle notification preference updates

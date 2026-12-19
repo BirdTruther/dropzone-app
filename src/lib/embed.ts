@@ -1,4 +1,4 @@
-export type EmbedType = 'youtube' | 'tiktok-video' | 'spotify' | 'twitter' | 'twitch' | 'facebook-video' | 'pov-video' | 'none';
+export type EmbedType = 'medal-video' | 'streamable-video' | 'youtube' | 'tiktok-video' | 'spotify' | 'twitter' | 'twitch' | 'facebook-video' | 'pov-video' | 'none';
 
 export interface EmbedInfo {
   type: EmbedType;
@@ -10,6 +10,12 @@ export function getEmbed(url: string, hostname?: string): EmbedInfo {
   try {
     const u = new URL(url);
     const host = u.hostname.replace('www.', '');
+
+    if (host === 'medal.tv' && /^\/games\/[^/]+\/clips\/[\w-]+\/?$/.test(u.pathname))
+      return { type: 'medal-video', originalUrl: url };
+    if (host === 'streamable.com' && /^\/(?:[es]\/)?\w+\/?$/.test(u.pathname) &&
+        !['pricing','login','signup','terms','privacy','upload','videos','features','about'].includes(u.pathname.split('/')[1]))
+      return { type: 'streamable-video', originalUrl: url };
 
     // YouTube
     if (host === 'youtube.com' || host === 'youtu.be') {
@@ -119,6 +125,18 @@ export function getEmbed(url: string, hostname?: string): EmbedInfo {
 }
 
 export const embedLabels: Record<EmbedType, string> = {
+  'medal-video': 'Medal', 'streamable-video': 'Streamable',
   'facebook-video': 'Facebook', 'tiktok-video': 'TikTok', 'pov-video': 'POV',
   youtube: 'YouTube', twitter: 'X', spotify: 'Spotify', twitch: 'Twitch', none: '',
 };
+
+export function archiveSource(url: string) {
+  switch (getEmbed(url).type) {
+    case 'medal-video': return 'medal';
+    case 'streamable-video': return 'streamable';
+    case 'facebook-video': return 'fb';
+    case 'tiktok-video': return 'tt';
+    case 'pov-video': return 'pov';
+    default: return null;
+  }
+}

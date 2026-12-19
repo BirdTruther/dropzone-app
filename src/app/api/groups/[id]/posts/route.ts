@@ -1,3 +1,4 @@
+import { allowed, slowDown } from '@/lib/limits';
 import type { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const posts = await prisma.post.findMany({
     where: { groupId: params.id, AND: conditions },
     include: {
-      author: { select: { id: true, name: true, avatar: true } },
+      author: { select: { id: true, name: true, avatar: true, supporter: true } },
       reactions: true,
       bookmarks: { where: { userId: session.user.id }, select: { postId: true } },
       _count: { select: { comments: true } },
@@ -68,7 +69,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
         take: 2,
         select: {
           id: true, body: true, createdAt: true, mentions: true,
-          author: { select: { id: true, name: true, avatar: true } },
+          author: { select: { id: true, name: true, avatar: true, supporter: true } },
         },
       },
     },
@@ -94,6 +95,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     where: { userId_groupId: { userId: session.user.id, groupId: params.id } },
   });
   if (!member) return NextResponse.json({ error: 'Not a member' }, { status: 403 });
+  if (!await allowed('post', session.user.id, 30)) return slowDown();
   const content = await dropContent(await req.json());
   if (!content) return NextResponse.json({ error: 'Enter a valid link or text up to 4,000 characters.' }, { status: 400 });
   const post = await prisma.post.create({
@@ -103,13 +105,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       groupId: params.id,
     },
     include: {
-      author: { select: { id: true, name: true, avatar: true } },
+      author: { select: { id: true, name: true, avatar: true, supporter: true } },
       reactions: true,
     },
   });
 
   // Notify all other group members about the new post
-  queueArchive(post.url);
+  queueArchive(post);
   const postTitle = post.title ? '“' + post.title.slice(0, 40) + '”' : post.url ? 'a link' : 'a message';
   notifyGroupMembers({
     groupId: params.id,

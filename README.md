@@ -429,3 +429,18 @@ The concept, product direction, naming, and the Dropzone logo are mine (**BirdTr
 - Current development: **Claude Code**, Anthropic's CLI agent
 
 This disclosure is provided in the spirit of transparency as AI-assisted development becomes more common.
+
+## Public launch (v1.02)
+
+Keep the existing database, uploads volume, NEXTAUTH_SECRET and push settings. Set NEXTAUTH_URL to the external HTTPS origin. Startup applies the new Prisma migration. Back up the database and uploads first.
+
+- DONATE_URL is the full HTTPS provider link read on the server at request time. Change the environment and recreate the app container with the same image. If unset, support links go to CONTACT_EMAIL or the existing support Discord. Configure CONTACT_EMAIL for hosting, licensing, privacy and takedown requests.
+- Set MAIL_FROM to a verified sender and set either RESEND_API_KEY or SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS. Resend takes precedence. SMTP uses implicit TLS on 465 and STARTTLS on 587 (default). Anonymous SMTP is supported for trusted relays. Without mail configuration the recovery form reports that delivery is unavailable.
+- MAX_USER_STORAGE_GB (5), MAX_GROUP_STORAGE_GB (10), MAX_UPLOAD_TOTAL_GB (20) and MAX_UPLOAD_FILE_MB (100) accept positive values. Sizes are binary units. Group uploads and archived clips count against the poster and group. Shared cached files count once per scope. The global cap includes cached and temporary files. Archives have a 200 MiB source limit. No quotas depend on supporter status.
+- Set CLIENT_IP_HEADER to the single client IP header overwritten by your trusted reverse proxy, for example CF-Connecting-IP behind a Cloudflare-only origin. Leave blank if clients can reach the origin directly. Without a trusted client IP, requests share a fallback bucket. Signups allow 10 attempts per 15 minutes per IP. Posts, edits, replies, uploads and group creation share 30 requests per minute per user. Archive starts allow 12 jobs per minute per author and 30 explicit archive requests per minute per requester.
+- Admin → Users controls the cosmetic badge. Reports lists the oldest 100 open reports. Stats displays 30 days of UTC event totals starting with this version. Donate clicks are provider redirects, not confirmed donations.
+- Test recovery with a real inbox after configuring the sender. Eligible public Medal game clip links and Streamable clip links use the same media pipeline as Facebook and TikTok. POV uses its direct clip endpoint. Source availability and permissions apply.
+
+### Local launch regression test
+
+Run npm run build followed by npm run test:launch on a machine with Docker, Chrome, FFmpeg, ffprobe and yt-dlp on PATH. The test starts a temporary Postgres container, uses loopback ports 35252–35254 and creates a separate app copy under .next. It requests public Medal and Streamable test clips from yt-dlp’s extractor fixtures, so network access and source availability are required. It sends no external email or payments. Rebuilding clears the temporary app copy.

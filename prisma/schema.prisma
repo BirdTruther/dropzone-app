@@ -9,6 +9,7 @@ datasource db {
 }
 
 model User {
+  reports Report[]
   id            String    @id @default(cuid())
   name          String
   email         String    @unique
@@ -17,6 +18,10 @@ model User {
   bio           String?
   avatarImage   AvatarImage?
   bookmarks     Bookmark[]
+  resetDigest   String? @unique
+  resetUntil    DateTime?
+  sessionVersion Int @default(0)
+  supporter     Boolean   @default(false)
   isSiteAdmin   Boolean   @default(false)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -40,6 +45,7 @@ model User {
 }
 
 model Group {
+  reports Report[]
   id          String    @id @default(cuid())
   name        String
   description String?
@@ -68,6 +74,10 @@ model GroupMember {
 }
 
 model Post {
+  reports Report[]
+  @@index([mediaKey])
+  @@index([authorId])
+  @@index([groupId])
   bookmarks Bookmark[]
   id            String    @id @default(cuid())
   url           String    @default("")
@@ -76,6 +86,7 @@ model Post {
   image         String?
   siteName      String?
   note          String?
+  mediaKey      String?
   uploadUrl     String?
   uploadType    String?
   uploadStatus  String?   // null = not an upload | 'processing' | 'ready' | 'error'
@@ -165,4 +176,31 @@ model Bookmark {
 
   @@id([userId, postId])
   @@index([postId])
+}
+
+model RateBucket {
+  key String @id
+  hits Int
+  expires DateTime
+  @@index([expires])
+}
+
+model Report {
+  id String @id @default(cuid())
+  reporterId String
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  groupId String
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  postId String?
+  post Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
+  reason String
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}
+
+model DailyCount {
+  day String
+  event String
+  total Int @default(1)
+  @@id([day, event])
 }

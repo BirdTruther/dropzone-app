@@ -2,7 +2,7 @@
 
 import AvatarImage from '@/components/AvatarImage';
 import { usePathname } from 'next/navigation';
-import { Bell, CircleUser, Shield, Users } from 'lucide-react';
+import { Bell, Heart, CircleUser, Shield, Users } from 'lucide-react';
 import ChangelogButton from './ChangelogModal';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
@@ -59,7 +59,7 @@ export default function Header() {
 
   const inFeed = /^\/groups\/[^/]+\/?$/.test(path);
   const accountPage = ['/groups', '/admin', '/profile', '/notifications'].includes(path);
-  const brand = <Link className="wordmark" href="/groups"><img src="/favicon-32x32.png" width={30} height={30} alt=""/>dropzone</Link>;
+  const brand = <Link className="wordmark" href="/"><img src="/favicon-32x32.png" width={30} height={30} alt=""/>dropzone</Link>;
 
   if (inFeed || accountPage) {
     return (
@@ -69,6 +69,7 @@ export default function Header() {
           <Link href="/groups" aria-current={inFeed || path === '/groups' ? 'page' : undefined}><Users/>Groups</Link>
           <Link href="/notifications" aria-current={path === '/notifications' ? 'page' : undefined}><Bell/>Activity{unread > 0 && <b>{unread}</b>}</Link>
           {isSiteAdmin && <Link href="/admin" aria-current={path === '/admin' ? 'page' : undefined}><Shield/>Admin</Link>}
+          <a href="/donate"><Heart/>Donate</a>
           <Link href="/profile" aria-current={path === '/profile' ? 'page' : undefined}><CircleUser/>Me</Link>
         </nav>
         {!inFeed && <Link className="account-user" href="/profile">
@@ -82,6 +83,7 @@ export default function Header() {
   return (
     <header className="public-nav">
       {brand}
+      <a href="/donate" style={{ marginLeft: "auto", marginRight: 16, fontSize: 14, display: "inline-flex", alignItems: "center", gap: 4 }}><Heart size={15}/>Donate</a>
       {user ? <Link href="/groups">My groups</Link> : status === 'unauthenticated' && path !== '/login' && <Link href={path.startsWith('/join/') ? '/login?callbackUrl=' + encodeURIComponent(path) : '/login'}>Sign in</Link>}
     </header>
   );

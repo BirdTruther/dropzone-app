@@ -1,5 +1,5 @@
 import { fetchLinkPreview } from './og';
-import { getEmbed } from './embed';
+import { archiveSource } from './embed';
 import { archiveStatus } from './videoArchive';
 
 export async function dropContent(body: { url?: string; note?: string }, upload = false) {
@@ -13,14 +13,12 @@ export async function dropContent(body: { url?: string; note?: string }, upload 
   }
   const preview = url ? await fetchLinkPreview(url) : null;
   return {
-    url, note: note || null, title: preview?.title ?? null, description: preview?.description ?? null,
+    url, mediaKey: archiveSource(url) ? '' : null, note: note || null, title: preview?.title ?? null, description: preview?.description ?? null,
     image: preview?.image ?? null, siteName: preview?.siteName ?? null,
   };
 }
 
-export function queueArchive(url: string) {
-  const { type } = getEmbed(url);
-  if (type === 'facebook-video' || type === 'tiktok-video') {
-    void archiveStatus(type === 'facebook-video' ? 'fb' : 'tt', url, true).catch(() => {});
-  }
+export function queueArchive(post: { mediaKey: string | null; id: string; authorId: string; groupId: string; url: string }) {
+  const source = archiveSource(post.url);
+  if (source) void archiveStatus(source, post.url, post, true).catch(() => {});
 }

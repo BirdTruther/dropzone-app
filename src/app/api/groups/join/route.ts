@@ -1,3 +1,4 @@
+import { count } from '@/lib/count';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -29,6 +30,7 @@ export async function POST(req: NextRequest) {
     where: { userId_groupId: { userId: session.user.id, groupId: group.id } },
   });
   if (existing) return NextResponse.json(group);
-  await prisma.groupMember.create({ data: { userId: session.user.id, groupId: group.id } });
+  const joined = await prisma.groupMember.createMany({ data: [{ userId: session.user.id, groupId: group.id }], skipDuplicates: true });
+  if (joined.count && !publicGroupId) await count('invite');
   return NextResponse.json(group);
 }

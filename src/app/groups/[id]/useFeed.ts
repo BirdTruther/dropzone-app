@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { readGroupData } from '@/lib/groupChanges';
 import type { Comment } from '@/components/CommentThread';
 
-export interface Author { id: string; name: string; avatar?: string }
+export interface Author { supporter?: boolean; id: string; name: string; avatar?: string }
 export interface Reaction { id: string; emoji: string; userId: string; userName?: string }
 export interface Post {
   saved?: boolean; id: string; url: string; title?: string; description?: string; image?: string;

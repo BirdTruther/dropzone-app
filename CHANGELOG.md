@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.02 - December 19, 2026
+- Try a sample group and a playable clip from the new home page. Already signed in? You still go straight to your groups.
+- Share supported Medal and Streamable clips alongside Facebook, TikTok and POV. Once archived, clips play from Dropzone without an expiry timer.
+- Dropzone is free. Optional donations help BirdTruther cover hosting, and supporters can wear a heart beside their name.
+- Forgot your password? Request a one-time link by email. It expires in 30 minutes.
+- Flag a post or group for admin review. Updated terms and privacy pages explain sharing, storage and takedowns.
+- Group and account storage limits and request limits help keep space available for everyone. Admins can see daily activity totals under Stats.
+
 ## v1.01 - December 19, 2026
 - Facebook and TikTok drops now offer a retry or a link to the original when playback fails. We also improved playback for archived clips.
 - Post text without a link and edit your own drops.

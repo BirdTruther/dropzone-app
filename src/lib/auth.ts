@@ -20,7 +20,7 @@ export const authOptions: NextAuthOptions = {
         if (!user) return null;
         const valid = await bcrypt.compare(credentials.password, user.password);
         if (!valid) return null;
-        return { id: user.id, name: user.name, email: user.email, image: user.avatar ?? null };
+        return { id: user.id, name: user.name, email: user.email, image: user.avatar ?? null, sessionVersion: user.sessionVersion };
       },
     }),
   ],
@@ -29,6 +29,7 @@ export const authOptions: NextAuthOptions = {
       // On initial sign in, seed the token
       if (user) {
         token.id = user.id;
+        token.sessionVersion = (user as typeof user & { sessionVersion: number }).sessionVersion;
         token.image = user.image ?? null;
       }
       // On session update() call, re-fetch fresh data from DB
@@ -46,10 +47,17 @@ export const authOptions: NextAuthOptions = {
       return token;
     },
     async session({ session, token }) {
+      const current = await prisma.user.findUnique({
+        where: { id: token.id as string }, select: { sessionVersion: true, email: true },
+      });
+      if (!current || current.sessionVersion !== (token.sessionVersion ?? 0)) {
+        // NextAuth v4 treats a null session callback result as signed out.
+        return null as unknown as typeof session;
+      }
       if (session.user) {
         (session.user as any).id = token.id as string;
         session.user.name = token.name as string;
-        session.user.email = token.email as string;
+        session.user.email = current.email;
         (session.user as any).image = token.image ?? null;
       }
       return session;

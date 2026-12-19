@@ -31,6 +31,17 @@ services:
       PORT: "3000"
       DATABASE_URL: postgresql://dropzone:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before deploying}@dropzone-db:5432/dropzone
       NEXTAUTH_URL: https://your.domain.here
+      DONATE_URL: ""
+      CONTACT_EMAIL: ""
+      CLIENT_IP_HEADER: ""
+      MAX_USER_STORAGE_GB: "5"
+      MAX_GROUP_STORAGE_GB: "10"
+      MAIL_FROM: ""
+      RESEND_API_KEY: ""
+      SMTP_HOST: ""
+      SMTP_PORT: "587"
+      SMTP_USER: ""
+      SMTP_PASS: ""
       NEXTAUTH_SECRET: your-nextauth-secret
       NEXT_PUBLIC_VAPID_PUBLIC_KEY: your-vapid-public-key
       VAPID_PRIVATE_KEY: your-vapid-private-key

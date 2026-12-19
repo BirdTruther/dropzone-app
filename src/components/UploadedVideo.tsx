@@ -62,7 +62,7 @@ export default function UploadedVideo({ postId, groupId, initialStatus, uploadUr
         const res = await fetch(`/api/groups/${groupId}/upload/status/${postId}`);
         if (!res.ok) return;
         const data = await res.json();
-        if (data.uploadStatus === 'ready' || data.uploadStatus === 'error') {
+        if (data.uploadStatus === 'ready' || data.uploadStatus === 'error' || data.uploadStatus === 'full') {
           setStatus(data.uploadStatus);
         }
       } catch {
@@ -113,6 +113,7 @@ export default function UploadedVideo({ postId, groupId, initialStatus, uploadUr
     );
   }
 
+  if (status === 'full') return <p role="alert">The converted video exceeds available storage. Remove older media or try a smaller clip.</p>;
   if (status === 'error') {
     return (
       <div ref={containerRef} style={{

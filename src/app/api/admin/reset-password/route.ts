@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
 
   const hashed = await bcrypt.hash(newPassword, 12);
-  await prisma.user.update({ where: { id: userId }, data: { password: hashed } });
+  await prisma.user.update({ where: { id: userId }, data: { password: hashed, resetDigest: null, resetUntil: null, sessionVersion: { increment: 1 } } });
 
   return NextResponse.json({ ok: true });
 }

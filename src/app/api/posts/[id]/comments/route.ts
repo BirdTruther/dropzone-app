@@ -1,3 +1,4 @@
+import { allowed, slowDown } from '@/lib/limits';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -27,7 +28,7 @@ export async function GET(
     where: { postId: params.id },
     orderBy: { createdAt: 'asc' },
     include: {
-      author: { select: { id: true, name: true, avatar: true } },
+      author: { select: { id: true, name: true, avatar: true, supporter: true } },
     },
   });
 
@@ -42,6 +43,7 @@ export async function POST(
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const userId = (session.user as any).id;
+  if (!await allowed('post', userId, 30)) return slowDown();
   const { body, mentionedUserIds = [] } = await req.json();
   if (!body?.trim()) return NextResponse.json({ error: 'Comment cannot be empty' }, { status: 400 });
 
@@ -73,7 +75,7 @@ export async function POST(
       postId: params.id,
       mentions: validMentions,
     },
-    include: { author: { select: { id: true, name: true, avatar: true } } },
+    include: { author: { select: { id: true, name: true, avatar: true, supporter: true } } },
   });
 
   const commenter = await prisma.user.findUnique({

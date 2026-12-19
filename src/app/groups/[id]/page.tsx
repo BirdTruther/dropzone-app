@@ -1,4 +1,6 @@
 'use client';
+import ReportButton from '@/components/ReportButton';
+import Supporter from '@/components/Supporter';
 import AvatarImage from '@/components/AvatarImage';
 import { useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
@@ -20,7 +22,7 @@ import { Bookmark, Check, Copy, Globe, Link2, Lock, Paperclip, Pencil, Search, S
 import './feed.css';
 
 interface GroupData { id: string; name: string; emoji: string; inviteCode: string; joinCode?: string; description?: string; role?: string; openInvite?: boolean; isPublic?: boolean; }
-interface Member { bio?: string; id: string; name: string; avatar?: string; email: string; role: string; joinedAt: string; }
+interface Member { supporter?: boolean; bio?: string; id: string; name: string; avatar?: string; email: string; role: string; joinedAt: string; }
 
 const REACTION_OPTIONS = ['❤️', '😂', '🔥', '👀', '😮', '👍'];
 const EMOJI_OPTIONS = ['🔗','🎮','🎵','🎬','📚','💡','🏆','🌍','🍕','😂','🔥','💬','📸','🎨','⚽','🐦','🚀','🛠️','💎','🌙'];
@@ -369,14 +371,6 @@ function GroupFeed({ groupId }: { groupId: string }) {
         setUrl('');
         setNote('');
 
-        // POV links expire, so start caching immediately.
-        if (getEmbed(trimmedUrl).type === 'pov-video') {
-          fetch('/api/fetch-pov', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: trimmedUrl }),
-          }).catch(() => { /* background — errors are handled by the embed component */ });
-        }
       } else setPostError((await res.json()).error || 'Could not share this drop.');
     } catch {
       setPostError('Connection lost. Your draft is still here.');
@@ -619,7 +613,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                     : <div style={{ width: 34, height: 34, borderRadius: '50%', background: avatarColor(m.name), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.8rem', fontWeight: 700, color: '#fff', flexShrink: 0 }}>{m.name[0].toUpperCase()}</div>
                   }
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name}{m.id === userId && <span style={{ fontWeight: 400, color: 'var(--color-text-muted)', fontSize: '0.8rem' }}> (you)</span>}</div>
+                    <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{m.name}{m.supporter && <Supporter/>}{m.id === userId && <span style={{ fontWeight: 400, color: 'var(--color-text-muted)', fontSize: '0.8rem' }}> (you)</span>}</div>
                     {m.bio && <p style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>{m.bio}</p>}
                     <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>Joined {new Date(m.joinedAt).toLocaleDateString()}</div>
                   </div>
@@ -696,6 +690,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
           <button title="Search drops" aria-expanded={showSearch} onClick={() => { setShowSearch(!showSearch); setSearch(''); }}>
             {showSearch ? <X/> : <Search/>}
           </button>
+          <ReportButton groupId={groupId}/>
           <button title="Members" onClick={openMembers}><Users/></button>
           {canEdit && <button title="Edit group" onClick={openEdit}><Settings/></button>}
         </div>
@@ -762,11 +757,12 @@ function GroupFeed({ groupId }: { groupId: string }) {
               <article key={post.id} className="drop-row" aria-busy={deletingId === post.id}>
                 <div className="drop-avatar"><AuthorAvatar author={post.author} /></div>
                 <div className="drop-meta">
-                  <strong>{post.author.name}</strong>
+                  <strong>{post.author.name}{post.author.supporter && <Supporter/>}</strong>
                   <time dateTime={isoDate(post.createdAt)} title={fullDate(post.createdAt)}>{timeAgo(post.createdAt)}</time>
                   <div className="drop-tools">
                     <button title="Add reaction" aria-expanded={picker === post.id} onClick={() => setPicker(picker === post.id ? null : post.id)}><SmilePlus/></button>
                     <button title="Save drop" aria-pressed={!!post.saved} onClick={() => toggleSave(post.id)}><Bookmark fill={!!post.saved ? 'currentColor' : 'none'}/></button>
+                    <ReportButton groupId={groupId} postId={post.id}/>
                     <button title="Copy share link" disabled={sharingId === post.id} onClick={() => sharePost(post.id)}>{sharedId === post.id ? <Check/> : <Link2/>}</button>
                     {isMyPost && <button title="Edit post" onClick={() => setEditing(post)}><Pencil/></button>}
                     {isMyPost && <button title="Delete post" onClick={() => deletePost(post.id)} disabled={deletingId === post.id}><Trash2/></button>}
@@ -811,7 +807,7 @@ function GroupFeed({ groupId }: { groupId: string }) {
                   )}
 
                   {!post.uploadUrl && post.url && (
-                    hasEmbed ? <PostEmbed key={post.url} url={post.url} preview={{ title: post.title, description: post.description, image: post.image, siteName: post.siteName }} /> : (
+                    hasEmbed ? <PostEmbed postId={post.id} key={post.url} url={post.url} preview={{ title: post.title, description: post.description, image: post.image, siteName: post.siteName }} /> : (
                       <a className="drop-link" href={post.url} target="_blank" rel="noopener noreferrer">
                         {post.image && <Image src={post.image} alt="" width={60} height={60} loading="lazy" unoptimized />}
                         <div>

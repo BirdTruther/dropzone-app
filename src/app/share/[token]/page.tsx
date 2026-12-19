@@ -3,32 +3,13 @@ import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { existsSync } from 'fs';
-import path from 'path';
+import { archiveSource, getEmbed, embedLabels } from '@/lib/embed';
 import { archiveStatus } from '@/lib/videoArchive';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { timeAgo, isoDate, fullDate } from '@/lib/timeAgo';
-import { povCacheFilename } from '@/lib/pov';
 
 const BASE_URL = process.env.NEXTAUTH_URL ?? 'https://link.birdsserver.cfd';
-
-function isFacebookUrl(url: string | null): boolean {
-  if (!url) return false;
-  try {
-    const host = new URL(url).hostname.replace('www.', '');
-    return ['facebook.com', 'm.facebook.com', 'fb.watch'].includes(host);
-  } catch { return false; }
-}
-
-function isTikTokUrl(url: string | null): boolean {
-  if (!url) return false;
-  try {
-    const host = new URL(url).hostname.replace('www.', '');
-    return ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com', 'm.tiktok.com'].includes(host);
-  } catch { return false; }
-}
-
 
 async function getPost(token: string) {
   const share = await prisma.shareToken.findUnique({
@@ -50,7 +31,7 @@ export async function generateMetadata({ params }: { params: { token: string } }
 
   const isUploadedVideo = post.uploadType === 'video' && post.uploadUrl;
   const isImage = post.uploadType === 'image' && post.uploadUrl;
-  const isFbVideo = isFacebookUrl(post.url) || !!povCacheFilename(post.url) || isTikTokUrl(post.url);
+  const isArchivedVideo = !!archiveSource(post.url);
   const title = post.note ?? post.title ?? `${post.author.name} dropped something`;
   const description = post.description ?? `Shared via dropzone`;
 
@@ -58,7 +39,7 @@ export async function generateMetadata({ params }: { params: { token: string } }
   // unauthenticated scrapers (Discord, iMessage) can fetch the URLs.
   // The auth-gated /api/uploads/ route is intentionally NOT used here.
   const mediaProxyUrl = `${BASE_URL}/api/share/${params.token}/media`;
-  const fbVideoProxyUrl = `${BASE_URL}/api/share/${params.token}/video`;
+  const clipProxyUrl = `${BASE_URL}/api/share/${params.token}/video`;
 
   const imageUrl = isImage
     ? mediaProxyUrl
@@ -66,8 +47,8 @@ export async function generateMetadata({ params }: { params: { token: string } }
 
   const videoUrl = isUploadedVideo
     ? mediaProxyUrl
-    : isFbVideo
-    ? fbVideoProxyUrl
+    : isArchivedVideo
+    ? clipProxyUrl
     : null;
 
   return {
@@ -110,10 +91,10 @@ export default async function SharePage({ params }: { params: { token: string } 
 
   const isUploadedVideo = post.uploadType === 'video' && post.uploadUrl;
   const isImage = post.uploadType === 'image' && post.uploadUrl;
-  const isFbVideo = isFacebookUrl(post.url) || !!povCacheFilename(post.url) || isTikTokUrl(post.url);
-  const isPov = !!post.url && !!povCacheFilename(post.url);
-  const isTikTok = !!post.url && isTikTokUrl(post.url);
-  const sourceLabel = isPov ? 'POV' : isTikTok ? 'TikTok' : 'Facebook';
+  const isArchivedVideo = !!archiveSource(post.url);
+  const source = archiveSource(post.url);
+  const isPov = source === 'pov';
+  const sourceLabel = embedLabels[getEmbed(post.url).type];
 
   // Clean POV OG descriptions like "Bird Truther · Arma Reforger · Shared with POV · expires in 7h 48m"
   // so the share page doesn't imply the Dropzone copy expires. The original POV link expiry
@@ -127,19 +108,12 @@ export default async function SharePage({ params }: { params: { token: string } 
     return post.description;
   })();
 
-  // For Facebook / POV / TikTok videos, check if the file has already been downloaded
-  let fbVideoReady = false;
-  if (isFbVideo && post.url) {
-    const povFilename = povCacheFilename(post.url);
-    fbVideoReady = povFilename
-      ? existsSync(path.join(process.cwd(), 'public', 'uploads', povFilename))
-      : (await archiveStatus(isTikTok ? 'tt' : 'fb', post.url).catch(() => null))?.status === 'ready';
-  }
+  const clipReady = post.mediaKey !== '' && source && (await archiveStatus(source, post.url).catch(() => null))?.status === 'ready';
 
   // Use the public media proxy for all uploaded media in the page UI too,
   // so the <video>/<img> tags work for unauthenticated share page visitors.
   const mediaProxyUrl = `/api/share/${params.token}/media`;
-  const fbVideoUrl = isFbVideo ? `/api/share/${params.token}/video` : null;
+  const clipUrl = isArchivedVideo ? `/api/share/${params.token}/video` : null;
 
   const groupUrl = `/groups/${post.groupId}`;
   const callbackUrl = encodeURIComponent(groupUrl);
@@ -165,14 +139,14 @@ export default async function SharePage({ params }: { params: { token: string } 
           )}
 
           {/* Archived video — ready to play */}
-          {isFbVideo && fbVideoReady && fbVideoUrl && (
+          {isArchivedVideo && clipReady && clipUrl && (
             <video controls playsInline preload="metadata" autoPlay={false} style={{ width: '100%', maxHeight: 400, background: '#000', display: 'block' }}>
-              <source src={fbVideoUrl} type="video/mp4" />
+              <source src={clipUrl} type="video/mp4" />
             </video>
           )}
 
           {/* Archived video — still processing */}
-          {isFbVideo && !fbVideoReady && (
+          {isArchivedVideo && !clipReady && (
             <div style={{ width: '100%', minHeight: 200, background: '#111', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.75rem' }}>
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#555" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="10" />
@@ -190,7 +164,7 @@ export default async function SharePage({ params }: { params: { token: string } 
           )}
 
           {/* External link preview image (unaffected, already public) */}
-          {!isUploadedVideo && !isFbVideo && !isImage && post.image && (
+          {!isUploadedVideo && !isArchivedVideo && !isImage && post.image && (
             <img src={post.image} alt={post.title ?? 'preview'} style={{ width: '100%', maxHeight: 300, objectFit: 'cover', display: 'block' }} />
           )}
 
@@ -213,10 +187,10 @@ export default async function SharePage({ params }: { params: { token: string } 
             {post.note && <p style={{ fontSize: '0.95rem', color: '#fff', marginBottom: '0.5rem' }}>{post.note}</p>}
             {post.title && !post.note && <p style={{ fontWeight: 600, fontSize: '0.95rem', color: '#fff', marginBottom: '0.25rem' }}>{post.title}</p>}
             {displayDescription && <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>{displayDescription}</p>}
-            {post.url && !post.uploadUrl && !isFbVideo && (
+            {post.url && !post.uploadUrl && !isArchivedVideo && (
               <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: 'var(--color-accent)', wordBreak: 'break-all' }}>{post.url}</a>
             )}
-            {post.url && !post.uploadUrl && isFbVideo && (
+            {post.url && !post.uploadUrl && isArchivedVideo && (
               <div style={{ marginTop: '0.5rem' }}>
                 <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: 'var(--color-accent)', wordBreak: 'break-all' }}>
                   View original on {sourceLabel} ↗

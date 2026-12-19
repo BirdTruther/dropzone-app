@@ -1,4 +1,6 @@
 'use client';
+import Daily from '@/components/Daily';
+import ReportQueue from '@/components/ReportQueue';
 import AvatarImage from '@/components/AvatarImage';
 import { Bell, Heart, Link2, MessageCircle, User, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -7,7 +9,7 @@ import { useRouter } from 'next/navigation';
 
 interface AdminUser {
   id: string; name: string; email: string; avatar?: string;
-  isSiteAdmin: boolean; createdAt: string;
+  supporter: boolean; isSiteAdmin: boolean; createdAt: string;
   _count: { posts: number; memberships: number };
 }
 interface AdminPost {
@@ -43,7 +45,7 @@ function timeAgo(iso: string) {
 export default function AdminPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const [tab, setTab] = useState<'users' | 'posts' | 'stats'>('users');
+  const [tab, setTab] = useState<'users' | 'posts' | 'stats' | 'reports'>('users');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [posts, setPosts] = useState<AdminPost[]>([]);
   const [stats, setStats] = useState<StatsData | null>(null);
@@ -99,6 +101,12 @@ export default function AdminPage() {
     setConfirmDelete(null);
   }
 
+  async function toggleSupporter(userId: string, supporter: boolean) {
+    const res = await fetch('/api/admin/users', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId, supporter }) });
+    if (!res.ok) return alert('Could not update badge.');
+    setUsers(prev => prev.map(u => u.id === userId ? { ...u, supporter } : u));
+  }
+
   async function toggleAdmin(userId: string, current: boolean) {
     await fetch('/api/admin/users', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId, isSiteAdmin: !current }) });
     setUsers(prev => prev.map(u => u.id === userId ? { ...u, isSiteAdmin: !current } : u));
@@ -146,8 +154,11 @@ export default function AdminPage() {
         <button aria-pressed={tab === 'users'} onClick={() => setTab('users')}>Users ({users.length})</button>
         <button aria-pressed={tab === 'posts'} onClick={() => setTab('posts')}>Posts</button>
         <button aria-pressed={tab === 'stats'} onClick={() => setTab('stats')}>Stats</button>
+        <button aria-pressed={tab === 'reports'} onClick={() => setTab('reports')}>Reports</button>
       </nav>
+      {tab === 'reports' && <ReportQueue/>}
 
+      {tab === 'stats' && <Daily/>}
       {/* Users tab */}
       {tab === 'users' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
@@ -165,6 +176,9 @@ export default function AdminPage() {
                 <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{u.email} &bull; {u._count.posts} {u._count.posts === 1 ? 'post' : 'posts'} &bull; {u._count.memberships} {u._count.memberships === 1 ? 'group' : 'groups'}</div>
               </div>
               <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <button style={{fontSize:12, color:'#ff9eb9'}} onClick={() => toggleSupporter(u.id, !u.supporter)}>
+                  {u.supporter ? 'Remove supporter' : 'Mark supporter'}
+                </button>
                 <button onClick={() => toggleAdmin(u.id, u.isSiteAdmin)}
                   style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', background: 'var(--color-surface-2)', color: 'var(--color-text-muted)', cursor: 'pointer' }}>
                   {u.isSiteAdmin ? 'Remove Admin' : 'Make Admin'}

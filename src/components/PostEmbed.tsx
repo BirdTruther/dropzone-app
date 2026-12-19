@@ -10,6 +10,7 @@ export interface LinkPreview {
 }
 
 interface Props {
+  postId: string;
   url: string;
   preview?: LinkPreview;
 }
@@ -85,7 +86,7 @@ function LinkPreviewFallback({ url, sourceLabel, preview, errorMsg, onRetry }: {
 
 // The video element verifies the real stream. A successful HEAD response alone
 // cannot establish that the browser can decode the file.
-function ArchivedVideoEmbed({ url, apiPath, sourceLabel, preview }: { url: string; apiPath: string; sourceLabel: string; preview?: LinkPreview }) {
+function ArchivedVideoEmbed({ postId, url, apiPath, sourceLabel, preview }: { postId: string; url: string; apiPath: string; sourceLabel: string; preview?: LinkPreview }) {
   const container = useRef<HTMLDivElement>(null);
   const near = useInView(container, '1200px');
   const [attempt, setAttempt] = useState(0);
@@ -110,10 +111,10 @@ function ArchivedVideoEmbed({ url, apiPath, sourceLabel, preview }: { url: strin
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort(), 12000);
       try {
-        const response = await fetch(post ? apiPath : apiPath + '?url=' + encodeURIComponent(url), {
+        const response = await fetch(post ? apiPath : apiPath + '?postId=' + encodeURIComponent(postId) + '&url=' + encodeURIComponent(url), {
           signal: controller.signal, cache: 'no-store',
           ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url, retry: attempt > 0 }) } : {}),
+            body: JSON.stringify({ url, postId, retry: attempt > 0 }) } : {}),
         });
         const data = await response.json();
         if (stopped) return;
@@ -147,7 +148,7 @@ function ArchivedVideoEmbed({ url, apiPath, sourceLabel, preview }: { url: strin
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [url, apiPath, attempt, near, video, error]);
+  }, [postId, url, apiPath, attempt, near, video, error]);
 
   useEffect(() => {
     if (!video || loaded || error) return;
@@ -206,7 +207,7 @@ function LazyIframe({
   );
 }
 
-export default function PostEmbed({ url, preview }: Props) {
+export default function PostEmbed({ postId, url, preview }: Props) {
   const embed = getEmbed(url);
   const twitterRef = useRef<HTMLDivElement>(null);
   const twitterInView = useInView(twitterRef);
@@ -229,9 +230,11 @@ export default function PostEmbed({ url, preview }: Props) {
   }, [embed.type, twitterInView, url]);
 
   if (embed.type === 'none') return null;
-  if (embed.type === 'tiktok-video') return <ArchivedVideoEmbed key={url} url={url} apiPath="/api/fetch-tiktok" sourceLabel="TikTok" preview={preview} />;
-  if (embed.type === 'facebook-video') return <ArchivedVideoEmbed key={url} url={url} apiPath="/api/fetch-facebook" sourceLabel="Facebook" preview={preview} />;
-  if (embed.type === 'pov-video') return <ArchivedVideoEmbed key={url} url={url} apiPath="/api/fetch-pov" sourceLabel="POV" preview={preview} />;
+  if (embed.type === 'medal-video') return <ArchivedVideoEmbed postId={postId} key={url} url={url} apiPath="/api/fetch-medal" sourceLabel="Medal" preview={preview} />;
+  if (embed.type === 'streamable-video') return <ArchivedVideoEmbed postId={postId} key={url} url={url} apiPath="/api/fetch-streamable" sourceLabel="Streamable" preview={preview} />;
+  if (embed.type === 'tiktok-video') return <ArchivedVideoEmbed postId={postId} key={url} url={url} apiPath="/api/fetch-tiktok" sourceLabel="TikTok" preview={preview} />;
+  if (embed.type === 'facebook-video') return <ArchivedVideoEmbed postId={postId} key={url} url={url} apiPath="/api/fetch-facebook" sourceLabel="Facebook" preview={preview} />;
+  if (embed.type === 'pov-video') return <ArchivedVideoEmbed postId={postId} key={url} url={url} apiPath="/api/fetch-pov" sourceLabel="POV" preview={preview} />;
 
   if (embed.type === 'twitter') {
     return (
